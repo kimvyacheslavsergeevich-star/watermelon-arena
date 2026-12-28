@@ -801,7 +801,7 @@ if (m.type === 'dev_gift_all' || (m.type === 'dev_gift_target' && myNick && Stri
       const me=this.game.me;if(!me?.alive)return;
       if(e.code==='KeyR')this.reqReload();if(e.code==='Space'||e.code==='ShiftLeft')this.reqDash();
       if(e.code==='Digit1')this.selectWeapon(me.weapons[0]);if(e.code==='Digit2')this.selectWeapon(me.weapons[1]);
-    });
+    };
     window.addEventListener('keyup',e=>{this.keys[e.code]=false;if(e.code==='Tab'&&!this.sbPinned)this.toggleScoreboard(false);});
     this.canvas.addEventListener('mousemove',e=>{this.mouse.x=e.clientX;this.mouse.y=e.clientY;});
     this.canvas.addEventListener('mousedown',e=>{
