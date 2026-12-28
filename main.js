@@ -1189,20 +1189,6 @@ reqDash(){
     const blocked=g.consoleOpen||!$('dropModal').classList.contains('hidden')||!$('settingsModal').classList.contains('hidden');
     this.canvas.classList.toggle('show-cursor',blocked||this.touch.enabled);
     const cb={onFire:(e,ad,dm)=>this.fireWeapon(e,ad,dm),onCloak:e=>{if(e.isPlayer)AudioFX.pop();}};
-
-for(const e of g.entities){
-      const rx=e.isPlayer?e.x+this._renderOff.x:e.x;
-      const ry=e.isPlayer?e.y+this._renderOff.y:e.y;
-      if(!e.alive||!inV(rx,ry))continue;const cloaked=e.cloakTimer>0;
-      if(cloaked&&!e.isPlayer&&!g.isSpectator&&!(g.me&&this.sameTeam(e,g.me)))continue;
-      const alpha=cloaked?.28:1,tc=g.mode==='dm'?(e.isPlayer?'#22c55e':'#ef4444'):(e.team==='A'?'#22c55e':'#ef4444');
-      if(g.mapData.theme==='death_night'&&!cloaked){c.save();c.translate(rx,ry);c.rotate(e.angle);const cg=c.createRadialGradient(20,0,10,120,0,220);cg.addColorStop(0,'rgba(255,244,214,.22)');cg.addColorStop(1,'rgba(255,244,214,0)');c.fillStyle=cg;c.beginPath();c.moveTo(0,0);c.arc(0,0,220,-.42,.42);c.closePath();c.fill();c.restore();}
-      const wAnim=WEAPONS[e.weapon]?.bowCharge?(e.bowCharge||0):WEAPONS[e.weapon]?.spinUp?(e.spinTime||0):0;
-      c.save();c.globalAlpha=alpha;c.strokeStyle=tc;c.lineWidth=3.5;c.beginPath();c.arc(rx,ry,e.radius+4,0,Math.PI*2);c.stroke();c.translate(rx,ry);
-      drawMelon(c,e.skinId,e.weapon,e.angle,e.radius,e.hitFlash>0,e.wp?'#ffd54f':(!e.isBot&&!e.isPlayer?'#38bdf8':null),alpha,wAnim);c.restore();
-      const lbl=`${e.clanTag?`[${e.clanTag}] `:''}${e.nick}`;c.strokeStyle='#090d14';c.lineWidth=3.5;c.strokeText(lbl,rx,ry-41);c.fillStyle=e.isPlayer?'#f5a623':(e.wp?'#ffd54f':'#fff');c.fillText(lbl,rx,ry-41);
-      c.fillStyle='#090d14';c.beginPath();c.roundRect(rx-24,ry-36,48,8,4);c.fill();c.fillStyle=tc;c.beginPath();c.roundRect(rx-22,ry-34,44*clamp(e.hp/e.maxHp,0,1),4,2);c.fill();
-    }
     
     const bs=g.bullets;
     for(let i=bs.length-1;i>=0;i--){
