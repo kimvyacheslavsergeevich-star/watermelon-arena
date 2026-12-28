@@ -914,6 +914,13 @@ const Engine = {
     else if(ev.kind==='splat'){this.stampSplatter(ev.x,ev.y,ev.col,28);this.spawnParticles(ev.x,ev.y,ev.col,12,230);AudioFX.splat();}
     else if(ev.kind==='boom'){this.stampSplatter(ev.x,ev.y,'#ef4444',58);this.spawnParticles(ev.x,ev.y,'#f5a623',18,300);AudioFX.boom();this.game.shake=Math.max(this.game.shake,14);}
     else if(ev.kind==='title')this.showTitle(ev.text,ev.dur||2.4);
+      else if(ev.kind==='dev_gift_target' && ev.to === Store.user?.nick?.toLowerCase()){
+      Store.addItem(ev.itemKind, ev.itemId);
+      UI.refreshHud();
+      if(UI.currentTab==='inv')UI.renderBackpack();
+      AudioFX.drop();
+      toast(`🎁 Создатель (${ev.from}) выдал вам: ${ev.itemId}!`, 'gold');
+    }
     else if(ev.kind==='horror_state'){horrorMode=!!ev.active;AudioFX.boom();}
     else if(ev.kind==='finish'&&!this.game.isSpectator)this.finish(ev.winId===this.game.myNetId||(this.game.mode!=='dm'&&ev.winTeam===this.game.me?.team),ev.reason);
   },
@@ -1482,25 +1489,30 @@ const DevConsole = {
         UI.refreshHud();
         if (UI.currentTab === 'inv') UI.renderBackpack();
 
-        Net.sendLobby({
-          type: 'dev_gift_all',
-          kind: itemKind,
-          id: itemId,
+// Выдача конкретному нику (дублируем в лобби и в текущий матч)
+      const targetLow = target.toLowerCase();
+      Net.sendLobby({
+        type: 'dev_gift_target',
+        to: targetLow,
+        kind: itemKind,
+        id: itemId,
+        from: Store.user.nick
+      });
+
+      // Если сейчас идет матч — шлем сигнал и в комнату матча
+      Net.sendRoom({
+        kind: 'ev',
+        payload: {
+          kind: 'dev_gift_target',
+          to: targetLow,
+          itemKind: itemKind,
+          itemId: itemId,
           from: Store.user.nick
-        });
-
-        if (Engine.game) {
-          Net.broadcastEvent({
-            kind: 'title',
-            text: `🎁 РАЗДАЧА: ${itemId.toUpperCase()}!`,
-            dur: 3.5
-          });
         }
+      });
 
-        toast(`Выдано ВСЕМ игрокам: ${itemId}!`, 'gold');
-        this.log(`Предмет [${itemId}] отправлен всем игрокам!`, 'ok');
-        return;
-      }
+      this.log(`Предмет [${itemId}] отправлен игроку ${target}!`, 'ok');
+      return;
 
       // Выдача себе
       if (target === '@me' || target === Store.user.nick.toLowerCase()) {
