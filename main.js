@@ -804,9 +804,10 @@ const Engine = {
     this.lastCfg={...full};this._setup(full);
     const eq=Store.getEquippedIds();
     const me=PlayerSys.createEntity({id:'host_'+Net.tabId,nick:Store.user.nick,code:Store.user.code,clanTag:Store.getClanTag(),wp:isWpActive(Store.user),isPlayer:true,isBot:false,team:'A',skinId:eq.skin,weapons:[eq.pistol,eq.shotgun],spawn:this.findSpawn(full.mode==='dm'?'dm':'A')});
+    this.game.entities.push(me);this.game.me=me;this.game.camX=me.x;this.game.camY=me.
+      const me=PlayerSys.createEntity({id:'host_'+Net.tabId,nick:Store.user.nick,code:Store.user.code,clanTag:Store.getClanTag(),wp:isWpActive(Store.user),isPlayer:true,isBot:false,team:'A',skinId:eq.skin,weapons:[eq.pistol,eq.shotgun],spawn:this.findSpawn(full.mode==='dm'?'dm':'A')});
     this.game.entities.push(me);this.game.me=me;this.game.camX=me.x;this.game.camY=me.y;
-    const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(
-      const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(i%2===0?'B':'A'));
+    const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(i%2===0?'B':'A'));
     for(let i=0;i<4;i++)this.spawnPickup();
     this.renderHotbar();
     await Net.startHost({code:rc,name:full.name,host:Store.user.nick,mode:full.mode,map:full.map,bots:bc,goal:full.goal||15,official,players:1,spectators:0,sA:0,sB:0,max:12});
