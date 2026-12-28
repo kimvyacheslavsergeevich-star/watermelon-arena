@@ -805,8 +805,6 @@ const Engine = {
     const eq=Store.getEquippedIds();
     const me=PlayerSys.createEntity({id:'host_'+Net.tabId,nick:Store.user.nick,code:Store.user.code,clanTag:Store.getClanTag(),wp:isWpActive(Store.user),isPlayer:true,isBot:false,team:'A',skinId:eq.skin,weapons:[eq.pistol,eq.shotgun],spawn:this.findSpawn(full.mode==='dm'?'dm':'A')});
     this.game.entities.push(me);this.game.me=me;this.game.camX=me.x;this.game.camY=me.
-      const me=PlayerSys.createEntity({id:'host_'+Net.tabId,nick:Store.user.nick,code:Store.user.code,clanTag:Store.getClanTag(),wp:isWpActive(Store.user),isPlayer:true,isBot:false,team:'A',skinId:eq.skin,weapons:[eq.pistol,eq.shotgun],spawn:this.findSpawn(full.mode==='dm'?'dm':'A')});
-    this.game.entities.push(me);this.game.me=me;this.game.camX=me.x;this.game.camY=me.y;
     const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(i%2===0?'B':'A'));
     for(let i=0;i<4;i++)this.spawnPickup();
     this.renderHotbar();
@@ -937,8 +935,10 @@ const Engine = {
   showTitle(t,d=2.4){if(!this.game)return;$('titleText').textContent=t;$('titleOverlay').classList.remove('hidden');this.game.titleTimer=d;},
   selectWeapon(id){const me=this.game?.me;if(!me||!me.weapons.includes(id)||me.weapon===id)return;me.weapon=id;me.reloadTimer=0;me.charging=false;me.chargeCount=0;me.burstLeft=0;me.bowCharge=0;me.spinTime=0;PlayerSys.syncMaxHp(me);this.renderHotbar();AudioFX.click();},
   reqReload(){if(!this.game?.me?.alive)return;if(this.game.isClient)this._pRel=true;else PlayerSys.startReload(this.game.me);},
-  reqDash(){
-    const me=this.game?.me;if(!me?.alive)return;const m=this._mv();
+reqDash(){
+    const me=this.game?.me;if(!me?.alive)return;
+    if(me.slowed){this.addText(me.x,me.y-26,'ЖВАЧКА!','#f43f5e');return;}
+    const m=this._mv();
     if(this.game.isClient){this._pDash=true;PlayerSys.tryDash(me,m.x,m.y);this._idleAcc=9;}
     else PlayerSys.tryDash(me,m.x,m.y);
   },
@@ -1182,13 +1182,40 @@ const Engine = {
     }
     if((this.hudTimer-=dt)<=0){this.hudTimer=.05;this.updateHUD();}
   },
-  updateBot(bot,dt,speed){
-    let t=null,bd=Infinity;for(const o of this.game.entities){if(!o.alive||o.id===bot.id||this.sameTeam(bot,o)||o.cloakTimer>0)continue;const d2=(o.x-bot.x)**2+(o.y-bot.y)**2;if(d2<bd){bd=d2;t=o;}}
+updateBot(bot,dt,speed){
+    let t=null,bd=Infinity;
+    for(const o of this.game.entities){
+      if(!o.alive||o.id===bot.id||this.sameTeam(bot,o)||o.cloakTimer>0)continue;
+      const d2=(o.x-bot.x)**2+(o.y-bot.y)**2;if(d2<bd){bd=d2;t=o;}
+    }
     if((bot.aiTimer-=dt)<=0){bot.aiTimer=rand(.55,1.25);bot.aiStrafe=Math.random()>.5?1:-1;bot.aiAngle=Math.random()*6.283;}
+    if(bot.aiReactCd>0)bot.aiReactCd-=dt;
     let ma=bot.aiAngle,ms=speed*(bot.slowed?.58:.62);
-    if(t){const d=Math.sqrt(bd),ang=Math.atan2(t.y-bot.y,t.x-bot.x);bot.angle=ang;ma=d<175?ang+Math.PI+bot.aiStrafe*.75:d<360?ang+bot.aiStrafe*1.25:ang;ms=speed*(bot.slowed?.58:1);if(bot.hp<35&&bot.dashCd<=0)PlayerSys.tryDash(bot,Math.cos(ang+Math.PI),Math.sin(ang+Math.PI));if(d<500&&Math.random()<.72){const w=WEAPONS[bot.weapon];if(w.bowCharge){bot.bowCharge=Math.min(1,bot.bowCharge+dt*1.5);if(bot.bowCharge>.75){bot.bowCharge=0;this.fireWeapon(bot,false,.9);}}else this.fireWeapon(bot,false);}}
+    if(t){
+      if(t.id!==bot.aiTargetId){
+        bot.aiTargetId=t.id;
+        const dur=Math.random()<.5?.5:1.5; // 50% шанс 0.5с или 1.5с на разворот
+        bot.aiTurnSpd=Math.PI/dur;
+        bot.aiReactCd=dur*.45;
+      }
+      const d=Math.sqrt(bd),ang=Math.atan2(t.y-bot.y,t.x-bot.x);
+      let diff=ang-bot.angle;
+      while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
+      const step=(bot.aiTurnSpd||6)*dt;
+      if(Math.abs(diff)<=step)bot.angle=ang;else bot.angle+=Math.sign(diff)*step;
+
+      ma=d<175?ang+Math.PI+bot.aiStrafe*.75:d<360?ang+bot.aiStrafe*1.25:ang;
+      ms=speed*(bot.slowed?.58:1);
+      if(bot.hp<35&&bot.dashCd<=0)PlayerSys.tryDash(bot,Math.cos(ang+Math.PI),Math.sin(ang+Math.PI));
+      if(Math.abs(diff)<.35&&bot.aiReactCd<=0&&d<500&&Math.random()<.72){
+        const w=WEAPONS[bot.weapon];
+        if(w.bowCharge){bot.bowCharge=Math.min(1,bot.bowCharge+dt*1.5);if(bot.bowCharge>.75){bot.bowCharge=0;this.fireWeapon(bot,false,.9);}}
+        else this.fireWeapon(bot,false);
+      }
+    }else{bot.aiTargetId=null;}
     if(this.hitsAny(bot.x+Math.cos(ma)*34,bot.y+Math.sin(ma)*34,bot.radius))ma+=bot.aiStrafe*1.4;
-    if(bot.dashTimer>0){bot.x+=bot.dashDirX*bot.dashSpd*dt;bot.y+=bot.dashDirY*bot.dashSpd*dt;}else{bot.x+=(Math.cos(ma)*ms+bot.vx)*dt;bot.y+=(Math.sin(ma)*ms+bot.vy)*dt;}
+    if(bot.dashTimer>0){bot.x+=bot.dashDirX*bot.dashSpd*dt;bot.y+=bot.dashDirY*bot.dashSpd*dt;}
+    else{bot.x+=(Math.cos(ma)*ms+bot.vx)*dt;bot.y+=(Math.sin(ma)*ms+bot.vy)*dt;}
   },
 
   render(){
@@ -1258,7 +1285,7 @@ const Engine = {
     this.setC('sh',Math.ceil(me.shield),v=>{$('hudSh').textContent=v;});
     const w=WEAPONS[me.weapon];
     if(w.cloak){this.setC('ab','ИНВИЗ',v=>{$('hudAbilLbl').textContent=v;});this.setC('dt',me.cloakTimer>0?`АКТИВ. ${me.cloakTimer.toFixed(1)}с`:me.cloakCd<=0?'ГОТОВ':`${me.cloakCd.toFixed(1)}с`,v=>{$('hudDashTxt').textContent=v;});this.setC('dp',Math.round(clamp(1-me.cloakCd/9,0,1)*100),v=>{$('hudDashFill').style.width=`${v}%`;});}
-    else{this.setC('ab','РЫВОК',v=>{$('hudAbilLbl').textContent=v;});this.setC('dt',me.dashCd<=0?'ГОТОВ':`${me.dashCd.toFixed(1)}с`,v=>{$('hudDashTxt').textContent=v;});this.setC('dp',Math.round(clamp(1-me.dashCd/(me.dashCdMax||2.2),0,1)*100),v=>{$('hudDashFill').style.width=`${v}%`;});}
+    else{this.setC('ab','РЫВОК',v=>{$('hudAbilLbl').textContent=v;});this.setC('dt',me.slowed?'БЛОК.':me.dashCd<=0?'ГОТОВ':`${me.dashCd.toFixed(1)}с`,v=>{$('hudDashTxt').textContent=v;});this.setC('dp',me.slowed?0:Math.round(clamp(1-me.dashCd/(me.dashCdMax||2.2),0,1)*100),v=>{$('hudDashFill').style.width=`${v}%`;});}
     this.setC('am',me.reloadTimer>0?`ПЕРЕЗАР. ${me.reloadTimer.toFixed(1)}с`:`${me.ammo[w.id]??w.mag} / ${w.mag}`,v=>{$('hudAmmo').textContent=v;});
     const chgPct=w.bowCharge?me.bowCharge*100:w.spinUp?me.spinTime*100:w.chargeMode?((me.charging?me.chargeCount:me.burstLeft)/w.mag)*100:0;
     this.setC('chg',Math.round(chgPct),v=>{$('chargeWrap').classList.toggle('hidden',v<=1);$('chargeFill').style.width=`${clamp(v,0,100)}%`;});
