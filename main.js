@@ -1090,13 +1090,13 @@ reqDash(){
     const g=this.game;if(g.titleTimer>0&&(g.titleTimer-=dt)<=0)$('titleOverlay').classList.add('hidden');
     g.snapAge=Math.min(.14,(g.snapAge||0)+dt);
     for(const fl of g.snow){fl.y+=fl.v*dt;fl.x+=Math.sin(fl.y*.02)*14*dt;if(fl.y>g.worldH)fl.y=0;}
-    for(let i=g.bullets.length-1;i>=0;i--){
+   for(let i=g.bullets.length-1;i>=0;i--){
       const b=g.bullets[i];if(b.vx===undefined)continue;
       const nx=b.x+b.vx*dt,ny=b.y+b.vy*dt;
       if(nx<16||nx>g.worldW-16||ny<16||ny>g.worldH-16||this.hitsAny(nx,ny,b.r)){if(!b.boomerang)swapPop(g.bullets,i);}
       else{b.x=nx;b.y=ny;}
     }
-const nowMs=performance.now(),renderTime=nowMs-100;
+    const nowMs=performance.now(),renderTime=nowMs-100;
 for(const e of g.entities){
       if(e.hitFlash>0)e.hitFlash-=dt;
       if(e.isBot){PlayerSys.stepEntity(e,dt,g,cb);this.updateBot(e,dt,250*(WEAPONS[e.weapon]?.moveMult||1));this.resolveEntity(e);continue;}
