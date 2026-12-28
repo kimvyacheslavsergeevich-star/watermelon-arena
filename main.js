@@ -1,7 +1,10 @@
 /* ==================== MAIN.JS ====================
- * Полная интеграция с Supabase + Supabase Realtime (работает между телефоном и ноутом!),
- * запасной локальный режим (BroadcastChannel), WMTV, кланы, друзья, матчмейкинг,
- * магазин, WP, рюкзак, кейсы с тикающей рулеткой, 6 карт и Настройки.
+ * Полная версия с Supabase Realtime + оптимизацией плавности для игрока 2:
+ *  - сверка позиции по seq/ack (без «резинки»)
+ *  - плавные пули 60 FPS (с передачей vx/vy) и экстраполяция игроков
+ *  - локальное предсказание рывка и звука выстрела у клиента
+ *  - компактный 20 Гц снапшот (только текущий ammo + батч событий shot/hit)
+ *  - умная отправка ввода (чаще в бою, реже в покое)
  */
 'use strict';
 
@@ -75,15 +78,16 @@ const AudioFX = {
 const Net = {
   bc:('BroadcastChannel' in window)?new BroadcastChannel('wa_mp_v4'):null,
   tabId:'t_'+Math.random().toString(36).slice(2,10),
-  hostClients:new Map(),   // clientId -> lastSeen
-  hostSpecs:new Map(),     // specId -> lastSeen
-  remoteServers:new Map(), // code -> srv
-  onlinePlayers:new Map(), // nickLower -> player presence
+  hostClients:new Map(),
+  hostSpecs:new Map(),
+  remoteServers:new Map(),
+  onlinePlayers:new Map(),
   hostedSrv:null,
   timers:[],
   _clientRoomCode:null,
   _joinRetry:null,
   _joinTimeout:null,
+  _localClientHandler:null,
 
   init(){
     if(this.bc)this.bc.onmessage=e=>this.onEvent(e.data);
@@ -140,11 +144,9 @@ const Net = {
     else this.bc?.postMessage({type:'presence',tabId:this.tabId,player:p});
 
     if(this.hostedSrv){
-      // Автоматически выкидываем отвалившихся по сети игроков (через 12 сек без пинга)
       const now=Date.now();
       for(const[cid,ts]of this.hostClients)if(now-ts>12000){this.hostClients.delete(cid);Engine.onHostClientLeave(cid);}
       for(const[sid,ts]of this.hostSpecs)if(now-ts>12000)this.hostSpecs.delete(sid);
-
       this.hostedSrv.players=Engine.game?Engine.game.entities.filter(e=>!e.isBot).length:1;
       this.hostedSrv.spectators=this.hostSpecs.size;
       if(Engine.game){this.hostedSrv.sA=Engine.game.scoreA;this.hostedSrv.sB=Engine.game.scoreB;}
@@ -152,7 +154,6 @@ const Net = {
       else this.bc?.postMessage({type:'srv_announce',tabId:this.tabId,srv:this.hostedSrv});
     }
 
-    // Автообновление открытых вкладок Серверов и WMTV
     if(DB.enabled&&(!$('tab-servers').classList.contains('hidden')||(!$('tab-community').classList.contains('hidden')&&UI.commTab==='wmtv'))){
       this.refreshRooms();
     }
@@ -162,10 +163,7 @@ const Net = {
     if(!DB.enabled)return;
     const rooms=await DB.fetchLiveRooms();
     const alive=new Set();
-    for(const r of rooms){
-      alive.add(r.code);
-      if(r.code!==this.hostedSrv?.code)this.remoteServers.set(r.code,r);
-    }
+    for(const r of rooms){alive.add(r.code);if(r.code!==this.hostedSrv?.code)this.remoteServers.set(r.code,r);}
     for(const[c,s]of this.remoteServers)if(s.fromDb&&!alive.has(c))this.remoteServers.delete(c);
     if(!$('tab-servers').classList.contains('hidden'))UI.renderServers();
     if(!$('tab-community').classList.contains('hidden')&&UI.commTab==='wmtv')UI.renderWmtv();
@@ -177,11 +175,7 @@ const Net = {
     for(const[k,v]of this.remoteServers)if(now-v.seen>(v.fromDb?18000:7000))this.remoteServers.delete(k);
   },
 
-  sendLobby(ev){
-    const m={...ev,tabId:this.tabId};
-    if(DB.enabled)DB.sendLobbyEvent(m);
-    else this.bc?.postMessage(m);
-  },
+  sendLobby(ev){const m={...ev,tabId:this.tabId};if(DB.enabled)DB.sendLobbyEvent(m);else this.bc?.postMessage(m);},
 
   onEvent(m){
     if(!m||m.tabId===this.tabId)return;
@@ -212,31 +206,19 @@ const Net = {
     if(m.type==='fr_invite'&&m.to.toLowerCase()===my&&m.roomCode){
       AudioFX.join();toast(`${m.from} зовёт в матч (${m.roomCode})`,'invite',{label:'Войти',fn:()=>Engine.joinRoom(m.roomCode,false)});return;
     }
-    // Локальный BC-канал (только когда БД выключена)
-    if(!DB.enabled&&this.hostedSrv&&m.roomCode===this.hostedSrv.code&&Engine.game?.isHost){
-      this.onHostRoomMsg(m);
-    }else if(!DB.enabled&&Engine.game?.isClient&&m.roomCode===this._clientRoomCode){
-      this.onClientRoomMsg(m);
+    if(!DB.enabled){
+      if(this.hostedSrv&&m.roomCode===this.hostedSrv.code&&Engine.game?.isHost)this.onHostRoomMsg(m);
+      else if(this._localClientHandler)this._localClientHandler(m);
     }
   },
 
   onHostRoomMsg(m){
     if(!m||!Engine.game?.isHost)return;
-    if(m.kind==='join'){
-      this.hostClients.set(m.from,Date.now());
-      Engine.onHostClientJoin(m.from,m.payload,w=>this.sendRoom({kind:'welcome',to:m.from,srv:this.hostedSrv,yourId:m.from}));
-    }else if(m.kind==='spec'){
-      this.hostSpecs.set(m.from,Date.now());
-      this.sendRoom({kind:'welcome',to:m.from,srv:this.hostedSrv,yourId:'spec'});
-    }else if(m.kind==='input'){
-      this.hostClients.set(m.from,Date.now());
-      Engine.onHostClientInput(m.from,m.payload);
-    }else if(m.kind==='ping_spec'){
-      this.hostSpecs.set(m.from,Date.now());
-    }else if(m.kind==='leave'){
-      this.hostClients.delete(m.from);this.hostSpecs.delete(m.from);
-      Engine.onHostClientLeave(m.from);
-    }
+    if(m.kind==='join'){this.hostClients.set(m.from,Date.now());Engine.onHostClientJoin(m.from,m.payload,()=>this.sendRoom({kind:'welcome',to:m.from,srv:this.hostedSrv,yourId:m.from}));}
+    else if(m.kind==='spec'){this.hostSpecs.set(m.from,Date.now());this.sendRoom({kind:'welcome',to:m.from,srv:this.hostedSrv,yourId:'spec'});}
+    else if(m.kind==='input'){this.hostClients.set(m.from,Date.now());Engine.onHostClientInput(m.from,m.payload);}
+    else if(m.kind==='ping_spec')this.hostSpecs.set(m.from,Date.now());
+    else if(m.kind==='leave'){this.hostClients.delete(m.from);this.hostSpecs.delete(m.from);Engine.onHostClientLeave(m.from);}
   },
 
   onClientRoomMsg(m){
@@ -246,54 +228,29 @@ const Net = {
     else if(m.kind==='ev')Engine.onClientEvent(m.payload);
   },
 
-  sendRoom(msg){
-    if(DB.enabled)DB.sendRoomMsg(msg);
-    else this.bc?.postMessage({...msg,tabId:this.tabId,roomCode:this.hostedSrv?.code||this._clientRoomCode});
-  },
+  sendRoom(msg){if(DB.enabled)DB.sendRoomMsg(msg);else this.bc?.postMessage({...msg,tabId:this.tabId,roomCode:this.hostedSrv?.code||this._clientRoomCode});},
 
   async startHost(srv){
-    await this.stopHost();
-    this.hostedSrv={...srv};
-    if(DB.enabled){
-      await DB.announceRoom(this.hostedSrv);
-      await DB.openRoomChannel(srv.code,m=>this.onHostRoomMsg(m));
-    }else{
-      this.bc?.postMessage({type:'srv_announce',tabId:this.tabId,srv:this.hostedSrv});
-    }
+    await this.stopHost();this.hostedSrv={...srv};
+    if(DB.enabled){await DB.announceRoom(this.hostedSrv);await DB.openRoomChannel(srv.code,m=>this.onHostRoomMsg(m));}
+    else this.bc?.postMessage({type:'srv_announce',tabId:this.tabId,srv:this.hostedSrv});
     this.updateNetBadge();
   },
 
-  broadcastSnapshot(snap){
-    if(!this.hostedSrv||(this.hostClients.size===0&&this.hostSpecs.size===0))return;
-    this.sendRoom({kind:'snap',payload:snap});
-  },
-  broadcastEvent(ev){
-    if(!this.hostedSrv||(this.hostClients.size===0&&this.hostSpecs.size===0))return;
-    this.sendRoom({kind:'ev',payload:ev});
-  },
+  broadcastSnapshot(snap){if(!this.hostedSrv||(this.hostClients.size===0&&this.hostSpecs.size===0))return;this.sendRoom({kind:'snap',payload:snap});},
+  broadcastEvent(ev){if(!this.hostedSrv||(this.hostClients.size===0&&this.hostSpecs.size===0))return;this.sendRoom({kind:'ev',payload:ev});},
 
   async stopHost(){
-    if(this.hostedSrv){
-      if(DB.enabled)await DB.closeRoom(this.hostedSrv.code);
-      else this.bc?.postMessage({type:'srv_close',tabId:this.tabId,code:this.hostedSrv.code});
-    }
-    this.hostedSrv=null;this.hostClients.clear();this.hostSpecs.clear();
-    if(DB.enabled)await DB.closeRoomChannel();
-    this.updateNetBadge();
+    if(this.hostedSrv){if(DB.enabled)await DB.closeRoom(this.hostedSrv.code);else this.bc?.postMessage({type:'srv_close',tabId:this.tabId,code:this.hostedSrv.code});}
+    this.hostedSrv=null;this.hostClients.clear();this.hostSpecs.clear();if(DB.enabled)await DB.closeRoomChannel();this.updateNetBadge();
   },
 
   async connectToRoom(code,asSpec,onReady,onFail){
     const clean=code.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
     if(clean.length<4)return onFail('Неверный код');
-    await this.leaveAsClient();
-    this._clientRoomCode=clean;
-
+    await this.leaveAsClient();this._clientRoomCode=clean;
     let settled=false;
-    const finishFail=msg=>{
-      if(settled)return;settled=true;
-      clearInterval(this._joinRetry);clearTimeout(this._joinTimeout);
-      this.leaveAsClient();onFail(msg);
-    };
+    const finishFail=msg=>{if(settled)return;settled=true;clearInterval(this._joinRetry);clearTimeout(this._joinTimeout);this.leaveAsClient();onFail(msg);};
     const sendHello=()=>{
       const eq=Store.getEquippedIds();
       if(asSpec)this.sendRoom({kind:'spec',from:this.tabId});
@@ -304,38 +261,23 @@ const Net = {
       if(m.kind==='welcome'&&!settled&&(!m.to||m.to===this.tabId)){
         settled=true;clearInterval(this._joinRetry);clearTimeout(this._joinTimeout);
         onReady(m.srv);
-        // Для зрителя — лёгкий keepalive каждые 4 сек
         if(asSpec)this._joinRetry=setInterval(()=>this.sendRoom({kind:'ping_spec',from:this.tabId}),4000);
         return;
       }
       this.onClientRoomMsg(m);
     };
-
     if(DB.enabled){
-      await DB.openRoomChannel(clean,handleMsg,()=>{
-        sendHello();
-        this._joinRetry=setInterval(()=>{if(!settled)sendHello();},1300);
-      });
+      await DB.openRoomChannel(clean,handleMsg,()=>{sendHello();this._joinRetry=setInterval(()=>{if(!settled)sendHello();},1300);});
     }else{
       if(!this.remoteServers.has(clean))return onFail(`Комната ${clean} не найдена`);
-      const prev=this.bc?.onmessage;
       this._localClientHandler=m=>{if(m?.roomCode===clean)handleMsg(m);};
-      sendHello();
-      this._joinRetry=setInterval(()=>{if(!settled)sendHello();},1000);
+      sendHello();this._joinRetry=setInterval(()=>{if(!settled)sendHello();},1000);
     }
     this._joinTimeout=setTimeout(()=>finishFail(`Комната ${clean} не отвечает`),10000);
   },
 
   sendClientInput(inp){if(this._clientRoomCode)this.sendRoom({kind:'input',from:this.tabId,payload:inp});},
-
-  async leaveAsClient(){
-    clearInterval(this._joinRetry);clearTimeout(this._joinTimeout);
-    if(this._clientRoomCode)this.sendRoom({kind:'leave',from:this.tabId});
-    this._clientRoomCode=null;this._localClientHandler=null;
-    if(DB.enabled)await DB.closeRoomChannel();
-    this.updateNetBadge();
-  },
-
+  async leaveAsClient(){clearInterval(this._joinRetry);clearTimeout(this._joinTimeout);if(this._clientRoomCode)this.sendRoom({kind:'leave',from:this.tabId});this._clientRoomCode=null;this._localClientHandler=null;if(DB.enabled)await DB.closeRoomChannel();this.updateNetBadge();},
   broadcastClans(){this.sendLobby({type:'clan_sync',clans:Store.clans()});},
 
   async sendFriendReq(nick,code=''){
@@ -344,8 +286,7 @@ const Net = {
     if(DB.enabled)await DB.sendFriendReq(u.nick,nick);
     if(!u.pendingOut.some(x=>x.nick.toLowerCase()===nick.toLowerCase())){u.pendingOut.push({nick});Store.persist();}
     this.sendLobby({type:'fr_req',to:nick,from:{nick:u.nick,code:u.code}});
-    toast(`Заявка отправлена: ${nick}`,'ok');
-    if(!$('tab-community').classList.contains('hidden'))UI.renderFriends();
+    toast(`Заявка отправлена: ${nick}`,'ok');if(!$('tab-community').classList.contains('hidden'))UI.renderFriends();
   },
   async acceptFriend(nick,code){
     const u=Store.user;u.pendingIn=u.pendingIn.filter(x=>x.nick.toLowerCase()!==nick.toLowerCase());
@@ -354,21 +295,9 @@ const Net = {
     Store.persist();this.sendLobby({type:'fr_accept',to:nick,from:{nick:u.nick,code:u.code}});
     AudioFX.join();UI.refreshHud();UI.renderFriends();toast(`${nick} теперь в друзьях!`,'ok');
   },
-  async declineFriend(nick){
-    const u=Store.user;u.pendingIn=u.pendingIn.filter(x=>x.nick.toLowerCase()!==nick.toLowerCase());
-    if(DB.enabled)await DB.removeFriend(u.nick,nick);
-    Store.persist();UI.refreshHud();UI.renderFriends();
-  },
-  async removeFriend(nick){
-    const u=Store.user;u.friends=u.friends.filter(x=>x.nick.toLowerCase()!==nick.toLowerCase());
-    if(DB.enabled)await DB.removeFriend(u.nick,nick);
-    Store.persist();UI.renderFriends();
-  },
-  inviteFriend(nick,roomCode){
-    if(!roomCode)return toast('Сначала запусти матч','error');
-    this.sendLobby({type:'fr_invite',to:nick,from:Store.user.nick,roomCode});
-    toast(`Приглашение отправлено: ${nick}`,'gold');
-  }
+  async declineFriend(nick){const u=Store.user;u.pendingIn=u.pendingIn.filter(x=>x.nick.toLowerCase()!==nick.toLowerCase());if(DB.enabled)await DB.removeFriend(u.nick,nick);Store.persist();UI.refreshHud();UI.renderFriends();},
+  async removeFriend(nick){const u=Store.user;u.friends=u.friends.filter(x=>x.nick.toLowerCase()!==nick.toLowerCase());if(DB.enabled)await DB.removeFriend(u.nick,nick);Store.persist();UI.renderFriends();},
+  inviteFriend(nick,roomCode){if(!roomCode)return toast('Сначала запусти матч','error');this.sendLobby({type:'fr_invite',to:nick,from:Store.user.nick,roomCode});toast(`Приглашение отправлено: ${nick}`,'gold');}
 };
 window.addEventListener('beforeunload',()=>{Net.stopHost();Net.leaveAsClient();});
 
@@ -388,12 +317,7 @@ const UI = {
     document.querySelectorAll('.pw-eye').forEach(b=>{b.innerHTML=ICONS.eye;});
     this.syncMuteIcons();
   },
-  syncMuteIcons(){
-    const m=Settings.data.muted;
-    $('btnMute').innerHTML=m?ICONS.volOff:ICONS.volOn;
-    $('setMuteBtn').textContent=m?'Выкл':'Вкл';
-    $('setMuteBtn').classList.toggle('btn-red',m);$('setMuteBtn').classList.toggle('btn-green',!m);
-  },
+  syncMuteIcons(){const m=Settings.data.muted;$('btnMute').innerHTML=m?ICONS.volOff:ICONS.volOn;$('setMuteBtn').textContent=m?'Выкл':'Вкл';$('setMuteBtn').classList.toggle('btn-red',m);$('setMuteBtn').classList.toggle('btn-green',!m);},
   syncSettingsUI(){
     const s=Settings.data;this.syncMuteIcons();
     $('setMinimapBtn').textContent=s.showMinimap?'Да':'Нет';$('setMinimapBtn').classList.toggle('btn-green',s.showMinimap);$('setMinimapBtn').classList.toggle('btn-slate',!s.showMinimap);
@@ -411,8 +335,7 @@ const UI = {
   setSwatch(el,skinId){const s=getSkin(skinId);el.style.background=`repeating-linear-gradient(90deg,${s.rind} 0 7px,${s.stripe} 7px 11px)`;el.style.setProperty('--flesh',s.flesh);},
   refreshMapDropdown(selId){const sel=$('srvMap'),prev=selId||sel.value||'freezer',all=getAllMaps();sel.innerHTML=Object.values(all).map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');if(all[prev])sel.value=prev;},
   renderMmMaps(){
-    const pool=this.mode==='dm'?MAPS_DM:MAPS_5V5;
-    if(![...this.selectedMaps].some(m=>pool.includes(m)))this.selectedMaps=new Set(pool);
+    const pool=this.mode==='dm'?MAPS_DM:MAPS_5V5;if(![...this.selectedMaps].some(m=>pool.includes(m)))this.selectedMaps=new Set(pool);
     $('modeSubTxt').textContent=MODE_META[this.mode].desc;
     $('mmMapPicks').innerHTML=pool.map(id=>`<button class="map-chip ${this.selectedMaps.has(id)?'active':''}" data-mm-map="${id}">${esc(getMap(id).name)}</button>`).join('');
   },
@@ -443,22 +366,14 @@ const UI = {
     document.querySelectorAll('.pw-eye').forEach(b=>{b.onclick=()=>{const inp=$(b.dataset.togglePw),show=inp.type==='password';inp.type=show?'text':'password';b.innerHTML=show?ICONS.eyeOff:ICONS.eye;};});
     document.querySelectorAll('[data-auth-tab]').forEach(btn=>{btn.onclick=()=>{document.querySelectorAll('[data-auth-tab]').forEach(b=>b.classList.toggle('active',b===btn));const r=btn.dataset.authTab==='register';$('loginForm').classList.toggle('hidden',r);$('registerForm').classList.toggle('hidden',!r);this.showAuthErr('loginErr','');this.showAuthErr('regErr','');};});
     $('loginForm').onsubmit=async e=>{
-      e.preventDefault();this.showAuthErr('loginErr','');
-      const nick=$('loginNick').value.trim(),pass=$('loginPass').value;
-      if(DB.enabled){
-        const res=await DB.login(nick,pass);if(res.error)return this.showAuthErr('loginErr',res.error);
-        Store.user=res.user;Store.persist();AudioFX.drop();this.enterLobby();return;
-      }
+      e.preventDefault();this.showAuthErr('loginErr','');const nick=$('loginNick').value.trim(),pass=$('loginPass').value;
+      if(DB.enabled){const res=await DB.login(nick,pass);if(res.error)return this.showAuthErr('loginErr',res.error);Store.user=res.user;Store.persist();AudioFX.drop();this.enterLobby();return;}
       const acc=Store.all()[nick.toLowerCase()];if(!acc||acc.passHash!==Store.hash(pass))return this.showAuthErr('loginErr','Неверный позывной или пароль.');
       Store.user=Store.ensureShape(acc);Store.persist();AudioFX.drop();this.enterLobby();
     };
     $('registerForm').onsubmit=async e=>{
-      e.preventDefault();this.showAuthErr('regErr','');
-      const nick=$('regNick').value.trim(),pass=$('regPass').value;
-      if(DB.enabled){
-        const res=await DB.register(nick,pass);if(res.error)return this.showAuthErr('regErr',res.error);
-        Store.user=res.user;Store.persist();AudioFX.drop();this.enterLobby();return;
-      }
+      e.preventDefault();this.showAuthErr('regErr','');const nick=$('regNick').value.trim(),pass=$('regPass').value;
+      if(DB.enabled){const res=await DB.register(nick,pass);if(res.error)return this.showAuthErr('regErr',res.error);Store.user=res.user;Store.persist();AudioFX.drop();this.enterLobby();return;}
       if(Store.all()[nick.toLowerCase()])return this.showAuthErr('regErr','Этот позывной уже занят.');
       Store.user=Store.make(nick,pass);Store.persist();AudioFX.drop();this.enterLobby();
     };
@@ -556,16 +471,8 @@ const UI = {
       }
     },1000);
   },
-  cancelQueue(){
-    if(this.mmTimer){clearInterval(this.mmTimer);this.mmTimer=null;}
-    if(this.mmAcceptTimer){clearInterval(this.mmAcceptTimer);this.mmAcceptTimer=null;}
-    $('mmQueueBar').classList.add('hidden');$('mmFoundModal').classList.add('hidden');$('bigPlayBtn').disabled=false;this.mmTarget=null;
-  },
-  acceptMatch(){
-    const t=this.mmTarget;this.cancelQueue();if(!t)return;
-    if(t.joinCode)Engine.joinRoom(t.joinCode,false);
-    else Engine.startHost({name:`Matchmaking • ${getMap(t.map).name}`,mode:t.mode,map:t.map,bots:t.mode==='dm'?7:9,goal:15,official:true});
-  },
+  cancelQueue(){if(this.mmTimer){clearInterval(this.mmTimer);this.mmTimer=null;}if(this.mmAcceptTimer){clearInterval(this.mmAcceptTimer);this.mmAcceptTimer=null;}$('mmQueueBar').classList.add('hidden');$('mmFoundModal').classList.add('hidden');$('bigPlayBtn').disabled=false;this.mmTarget=null;},
+  acceptMatch(){const t=this.mmTarget;this.cancelQueue();if(!t)return;if(t.joinCode)Engine.joinRoom(t.joinCode,false);else Engine.startHost({name:`Matchmaking • ${getMap(t.map).name}`,mode:t.mode,map:t.map,bots:t.mode==='dm'?7:9,goal:15,official:true});},
   openCommunity(sub='friends'){this.commTab=sub;this.switchTab('community');},
   switchTab(tab){
     this.currentTab=tab;this.bpMoveIdx=null;
@@ -578,11 +485,7 @@ const UI = {
     if(tab==='profile')this.renderProfile();
     if(tab==='play'){this.refreshHud();this.startPodium();}else this.stopPodium();
   },
-  enterLobby(){
-    this.stopAuthAnim();$('authScreen').classList.add('hidden');$('gameScreen').classList.add('hidden');$('lobbyScreen').classList.remove('hidden');
-    Net.startLobbySync();Net.updateNetBadge();this.refreshHud();this.switchTab('play');
-    if(this.pendingDrop)this.showDropModal(this.pendingDrop);
-  },
+  enterLobby(){this.stopAuthAnim();$('authScreen').classList.add('hidden');$('gameScreen').classList.add('hidden');$('lobbyScreen').classList.remove('hidden');Net.startLobbySync();Net.updateNetBadge();this.refreshHud();this.switchTab('play');if(this.pendingDrop)this.showDropModal(this.pendingDrop);},
   refreshHud(){
     const u=Store.user;if(!u)return;const eq=Store.getEquippedIds(u),r=getRank(u.elo),wp=isWpActive(u),tag=Store.getClanTag(u);
     this.setSwatch($('topAvatar'),eq.skin);$('topNick').textContent=(tag?`[${tag}] `:'')+u.nick;
@@ -701,17 +604,12 @@ const UI = {
     $('storeDealsGrid').querySelectorAll('canvas').forEach((cv,i)=>drawItemThumb(cv.getContext('2d'),STORE_DEALS[i],60,38,1.2,24));
     $('storeDealsGrid').onclick=e=>{const b=e.target.closest('[data-buy-deal]');if(b){e.stopPropagation();this.buyDeal(+b.dataset.buyDeal);return;}const c=e.target.closest('[data-prev-deal]');if(c)this.openDealPreview(+c.dataset.prevDeal);};
   },
-  buyDeal(idx){
-    const u=Store.user,d=STORE_DEALS[idx];if(!d)return;if(u.slices<d.price)return toast('Не хватает долек арбузов','error');
-    const res=Store.addItem(d.kind,d.id);if(res.full)return toast('Рюкзак полон (50/50)','error');
-    u.slices-=d.price;Store.persist();this.refreshHud();this.renderStore();$('dealModal').classList.add('hidden');this.showDropModal({kind:d.kind,id:d.id,uid:res.item.uid,slot:res.slot});
-  },
+  buyDeal(idx){const u=Store.user,d=STORE_DEALS[idx];if(!d)return;if(u.slices<d.price)return toast('Не хватает долек арбузов','error');const res=Store.addItem(d.kind,d.id);if(res.full)return toast('Рюкзак полон (50/50)','error');u.slices-=d.price;Store.persist();this.refreshHud();this.renderStore();$('dealModal').classList.add('hidden');this.showDropModal({kind:d.kind,id:d.id,uid:res.item.uid,slot:res.slot});},
   openDealPreview(idx){
     const d=STORE_DEALS[idx],m=d.kind==='weapon'?WEAPONS[d.id]:getSkin(d.id),col=RARITY[m.rarity].color;$('dealModalTitle').textContent=m.name;
     const specs=d.kind==='weapon'?m.specs.map(([k,v,c])=>`<div class="spec-row"><span>${esc(k)}</span><span class="sp-${c}">${esc(v)}</span></div>`).join(''):`<div class="spec-row"><span>Редкость</span><span class="sp-neu" style="color:${col};">${RARITY[m.rarity].label}</span></div>`;
     $('dealModalBody').innerHTML=`<div class="insp-prev"><canvas width="260" height="128"></canvas></div><div style="font-size:12px;color:#cbd5e1;">${esc(m.desc||'Облик арбуза для матчей и меню.')}</div><div class="stack-7">${specs}</div><button class="btn btn-amber" id="dmBuyBtn">Купить за ${d.price} долек</button>`;
-    drawItemThumb($('dealModalBody').querySelector('canvas').getContext('2d'),d,130,66,1.9,40);
-    $('dmBuyBtn').onclick=()=>this.buyDeal(idx);$('dealModal').classList.remove('hidden');
+    drawItemThumb($('dealModalBody').querySelector('canvas').getContext('2d'),d,130,66,1.9,40);$('dmBuyBtn').onclick=()=>this.buyDeal(idx);$('dealModal').classList.remove('hidden');
   },
 
   renderServers(){
@@ -750,12 +648,7 @@ const UI = {
   },
   async leaveClan(silent){
     const u=Store.user,cs=Store.clans(),c=cs[u.clanId];
-    if(c){
-      c.members=c.members.filter(m=>m.toLowerCase()!==u.nick.toLowerCase());
-      if(!c.members.length){delete cs[u.clanId];if(DB.enabled)await DB.deleteClan(u.clanId);}
-      else{if(c.leader.toLowerCase()===u.nick.toLowerCase())c.leader=c.members[0];if(DB.enabled)await DB.upsertClan(c);}
-      Store.saveClans(cs);Net.broadcastClans();
-    }
+    if(c){c.members=c.members.filter(m=>m.toLowerCase()!==u.nick.toLowerCase());if(!c.members.length){delete cs[u.clanId];if(DB.enabled)await DB.deleteClan(u.clanId);}else{if(c.leader.toLowerCase()===u.nick.toLowerCase())c.leader=c.members[0];if(DB.enabled)await DB.upsertClan(c);}Store.saveClans(cs);Net.broadcastClans();}
     u.clanId=null;Store.persist();if(!silent){this.refreshHud();this.renderClans();toast('Ты вышел из клана','ok');}
   },
   renderClans(){
@@ -766,10 +659,7 @@ const UI = {
       mc.innerHTML=`<div class="sc-title"><span style="color:${esc(mine.color)};">[${esc(mine.tag)}] ${esc(mine.name)}</span><button class="btn btn-red btn-xs" id="leaveClanBtn">Выйти</button></div><div style="font-size:12px;color:#cbd5e1;">${esc(mine.desc||'')}</div><div class="row-item" style="padding:7px 9px;background:#090e15;"><span style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--amber);">${ICONS.megaphone}${esc(mine.notice||'')}</span>${isLeader?`<button class="btn btn-ghost btn-xs" id="editNoticeBtn" title="Изменить">${ICONS.edit}</button>`:''}</div><div class="stack-7">${mine.members.map(m=>`<div class="row-item" style="padding:6px 9px;"><span class="link-nick" data-prof="${esc(m)}">${esc(m)}</span><div class="fr-actions"><span class="tag">${m.toLowerCase()===mine.leader.toLowerCase()?'Лидер':'Боец'}</span>${isLeader&&m.toLowerCase()!==u.nick.toLowerCase()?`<button class="btn btn-ghost btn-xs" data-kick="${esc(m)}" style="color:#f87171;">✕</button>`:''}</div></div>`).join('')}</div>`;
       $('leaveClanBtn').onclick=()=>this.leaveClan(false);
       if($('editNoticeBtn'))$('editNoticeBtn').onclick=async()=>{const txt=prompt('Новое объявление клана:',mine.notice||'');if(txt===null)return;const cl=Store.clans();if(cl[mine.id]){cl[mine.id].notice=txt.trim().slice(0,90);Store.saveClans(cl);if(DB.enabled)await DB.upsertClan(cl[mine.id]);Net.broadcastClans();this.renderClans();}};
-      mc.onclick=async e=>{
-        const p=e.target.closest('[data-prof]');if(p)return this.openPlayerProfile(p.dataset.prof);
-        const k=e.target.closest('[data-kick]');if(k){const cl=Store.clans();if(cl[mine.id]){cl[mine.id].members=cl[mine.id].members.filter(x=>x!==k.dataset.kick);Store.saveClans(cl);if(DB.enabled)await DB.upsertClan(cl[mine.id]);Net.broadcastClans();this.renderClans();toast(`${k.dataset.kick} исключён`,'ok');}}
-      };
+      mc.onclick=async e=>{const p=e.target.closest('[data-prof]');if(p)return this.openPlayerProfile(p.dataset.prof);const k=e.target.closest('[data-kick]');if(k){const cl=Store.clans();if(cl[mine.id]){cl[mine.id].members=cl[mine.id].members.filter(x=>x!==k.dataset.kick);Store.saveClans(cl);if(DB.enabled)await DB.upsertClan(cl[mine.id]);Net.broadcastClans();this.renderClans();toast(`${k.dataset.kick} исключён`,'ok');}}};
     }
     const list=Object.values(cs);
     $('clansList').innerHTML=!list.length?`<div style="color:var(--muted);font-size:12px;text-align:center;padding:18px;">Кланов пока нет.</div>`:list.map(c=>`<div class="row-item"><div><div class="fr-name"><span class="tag" style="background:${esc(c.color)};color:#090d14;">[${esc(c.tag)}]</span>${esc(c.name)}</div><div class="fr-sub">Участников: ${c.members.length} • Лидер: <span class="link-nick" data-prof="${esc(c.leader)}">${esc(c.leader)}</span></div></div>${u.clanId===c.id?'<span class="tag tag-casual">Твой</span>':`<button class="btn btn-ct btn-xs" data-join-clan="${esc(c.id)}">Вступить</button>`}</div>`).join('');
@@ -830,13 +720,16 @@ const UI = {
   stopPodium(){if(this.podiumRaf){cancelAnimationFrame(this.podiumRaf);this.podiumRaf=null;}}
 };
 
-/* ==================== GAME ENGINE ==================== */
+/* ==================== GAME ENGINE (СГЛАЖЕННЫЙ ДЛЯ ИГРОКА 2!) ==================== */
 const Engine = {
   canvas:$('gameCanvas'),ctx:null,terrainCanvas:null,decalCanvas:null,decalCtx:null,
   vw:0,vh:0,dpr:1,raf:null,lastTs:0,accum:0,game:null,lastCfg:null,sbPinned:false,fpsFrames:0,fpsAcc:0,
   keys:Object.create(null),mouse:{x:0,y:0,wx:1000,wy:700,down:false,rdown:false},
   touch:{enabled:false,moveX:0,moveY:0,aimActive:false,aimX:1,aimY:0,fireBtn:false,adsToggle:false},
-  hudCache:Object.create(null),hudTimer:0,hitMarker:0,crossSpread:0,snapAcc:0,inpAcc:0,_pDash:false,_pRel:false,
+  hudCache:Object.create(null),hudTimer:0,hitMarker:0,crossSpread:0,snapAcc:0,inpAcc:0,_idleAcc:0,
+  _pDash:false,_pRel:false,_seq:0,_predLog:[],_lastInpSig:'',_localFireCd:0,
+
+  _seq:0,_predLog:[],_lastInpSig:'',_idleAcc:0,_localFireCd:0,
 
   init(){
     this.ctx=this.canvas.getContext('2d',{alpha:false});
@@ -912,7 +805,8 @@ const Engine = {
     const eq=Store.getEquippedIds();
     const me=PlayerSys.createEntity({id:'host_'+Net.tabId,nick:Store.user.nick,code:Store.user.code,clanTag:Store.getClanTag(),wp:isWpActive(Store.user),isPlayer:true,isBot:false,team:'A',skinId:eq.skin,weapons:[eq.pistol,eq.shotgun],spawn:this.findSpawn(full.mode==='dm'?'dm':'A')});
     this.game.entities.push(me);this.game.me=me;this.game.camX=me.x;this.game.camY=me.y;
-    const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(i%2===0?'B':'A'));
+    const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(
+      const bc=cfg.bots??4;for(let i=0;i<bc;i++)this.spawnBot(cfg.mode==='dm'?'DM':(i%2===0?'B':'A'));
     for(let i=0;i<4;i++)this.spawnPickup();
     this.renderHotbar();
     await Net.startHost({code:rc,name:full.name,host:Store.user.nick,mode:full.mode,map:full.map,bots:bc,goal:full.goal||15,official,players:1,spectators:0,sA:0,sB:0,max:12});
@@ -930,8 +824,9 @@ const Engine = {
   _setup(cfg){
     UI.stopPodium();$('lobbyScreen').classList.add('hidden');$('resultModal').classList.add('hidden');$('devConsole').classList.add('hidden');$('dropModal').classList.add('hidden');$('hudDropAlert').classList.add('hidden');$('scoreboard').classList.add('hidden');$('gameScreen').classList.remove('hidden');
     const md=getMap(cfg.map);this.resize();this.bakeTerrain(md);this.hudCache=Object.create(null);this.hudTimer=0;this.sbPinned=false;this.keys=Object.create(null);this.mouse.down=false;this.mouse.rdown=false;this.accum=0;
+    this.inpAcc=0;this._pDash=false;this._pRel=false;this._seq=0;this._predLog=[];this._lastInpSig='';this._idleAcc=0;this._localFireCd=0;
     const snow=md.theme==='freezer'?Array.from({length:48},()=>({x:rand(0,md.width),y:rand(0,md.height),s:rand(1.5,3.5),v:rand(30,75)})):[];
-    this.game={cfg,mapData:md,worldW:md.width||2000,worldH:md.height||1400,mode:cfg.mode,official:!!cfg.official,isHost:!!cfg.isHost,isClient:!!cfg.isClient,isSpectator:!!cfg.isSpectator,specFollow:null,obstacles:md.obstacles||[],zones:md.zones||[],lamps:md.lamps||[],snow,entities:[],bullets:[],puddles:[],particles:[],bombs:[],pickups:[],texts:[],scoreA:0,scoreB:0,goal:cfg.goal||15,timeLeft:cfg.mode==='competitive'?120:150,ended:false,cheats:false,speedMult:1,shake:0,zoom:1,camX:(md.width||2000)/2,camY:(md.height||1400)/2,consoleOpen:false,pickupTimer:7,titleTimer:0,dropSaveAcc:0,remoteInputs:new Map()};
+    this.game={cfg,mapData:md,worldW:md.width||2000,worldH:md.height||1400,mode:cfg.mode,official:!!cfg.official,isHost:!!cfg.isHost,isClient:!!cfg.isClient,isSpectator:!!cfg.isSpectator,specFollow:null,obstacles:md.obstacles||[],zones:md.zones||[],lamps:md.lamps||[],snow,entities:[],bullets:[],puddles:[],particles:[],bombs:[],pickups:[],texts:[],scoreA:0,scoreB:0,goal:cfg.goal||15,timeLeft:cfg.mode==='competitive'?120:150,ended:false,cheats:false,speedMult:1,shake:0,zoom:1,camX:(md.width||2000)/2,camY:(md.height||1400)/2,consoleOpen:false,pickupTimer:7,titleTimer:0,dropSaveAcc:0,remoteInputs:new Map(),clientSeq:new Map(),evQueue:[],snapAge:0};
     $('hudSrv').textContent=`${cfg.name} • ${md.name}`;$('hudGoalTxt').textContent=`До ${this.game.goal}`;
     $('hudHost').classList.toggle('hidden',!this.game.isHost);$('hudClient').classList.toggle('hidden',!this.game.isClient||this.game.isSpectator);$('hudSpec').classList.toggle('hidden',!this.game.isSpectator);
     $('hudRoomCode').textContent=`КОД: ${cfg.roomCode||''}`;$('hudRoomCode').classList.toggle('hidden',!cfg.roomCode);
@@ -954,15 +849,20 @@ const Engine = {
     g.entities.push(ent);g.remoteInputs.set(pid,{ix:0,iy:0,ang:0,fire:false,ads:false,dash:false,reload:false,weapon:ent.weapon});
     sendW({type:'welcome'});AudioFX.join();toast(`${ent.nick} подключился!`,'ok');Net.broadcastEvent({kind:'join',nick:ent.nick});Net.heartbeat();
   },
-  onHostClientInput(pid,inp){const g=this.game;if(!g?.isHost)return;const p=g.remoteInputs.get(pid)||{};g.remoteInputs.set(pid,{...inp,dash:p.dash||inp.dash,reload:p.reload||inp.reload});},
-  onHostClientLeave(pid){const g=this.game;if(!g?.isHost)return;const i=g.entities.findIndex(e=>e.id===pid);if(i>=0){const n=g.entities[i].nick;swapPop(g.entities,i);g.remoteInputs.delete(pid);toast(`${n} вышел`,'error');Net.broadcastEvent({kind:'leave',nick:n});Net.heartbeat();}},
+  onHostClientInput(pid,inp){
+    const g=this.game;if(!g?.isHost||!inp)return;
+    const p=g.remoteInputs.get(pid)||{};
+    g.remoteInputs.set(pid,{...inp,dash:p.dash||inp.dash,reload:p.reload||inp.reload});
+    if(typeof inp.seq==='number')g.clientSeq.set(pid,Math.max(g.clientSeq.get(pid)||0,inp.seq));
+  },
+  onHostClientLeave(pid){const g=this.game;if(!g?.isHost)return;const i=g.entities.findIndex(e=>e.id===pid);if(i>=0){const n=g.entities[i].nick;swapPop(g.entities,i);g.remoteInputs.delete(pid);g.clientSeq.delete(pid);toast(`${n} вышел`,'error');Net.broadcastEvent({kind:'leave',nick:n});Net.heartbeat();}},
   onClientMessage(m){if(m.kind==='welcome'&&this.game?.isClient&&!this.game.isSpectator)this.game.myNetId=Net.tabId;},
   onClientEvent(ev){
     if(!ev||!this.game)return;
     if(ev.kind==='join'){AudioFX.join();toast(`${ev.nick} подключился!`,'ok');}
     else if(ev.kind==='leave')toast(`${ev.nick} вышел`,'error');
     else if(ev.kind==='kill')this.addKillFeed(ev.a,ev.v,ev.w,ev.c);
-    else if(ev.kind==='shot'){if(!this.game.isSpectator&&this.game.me&&Math.hypot(ev.x-this.game.me.x,ev.y-this.game.me.y)<600)AudioFX.shoot(ev.w);}
+    else if(ev.kind==='shot'){if(!this.game.isSpectator&&this.game.me&&ev.attId!==this.game.myNetId&&Math.hypot(ev.x-this.game.me.x,ev.y-this.game.me.y)<600)AudioFX.shoot(ev.w);}
     else if(ev.kind==='hit'){
       if(ev.attId===this.game.myNetId){this.hitMarker=.15;AudioFX.hit();this.addText(ev.x,ev.y-22,ev.tag||`-${ev.dmg}`,ev.col||'#f87171');}
       else if(ev.vicId===this.game.myNetId)AudioFX.hit();
@@ -974,15 +874,43 @@ const Engine = {
   },
   onClientSnapshot(s){
     const g=this.game;if(!g||!g.isClient||!s)return;
-    g.scoreA=s.sA;g.scoreB=s.sB;g.timeLeft=s.tm;g.cheats=!!s.ch;
+    g.scoreA=s.sA;g.scoreB=s.sB;g.timeLeft=s.tm;g.cheats=!!s.ch;g.snapAge=0;
+    if(Array.isArray(s.ev))for(const ev of s.ev)this.onClientEvent(ev);
+    const ack=s.ack?.[g.myNetId]||0;
     const seen=new Set();
     for(const se of s.es){
       seen.add(se.id);let e=g.entities.find(x=>x.id===se.id);const isMe=!g.isSpectator&&se.id===g.myNetId;
-      if(!e){e={id:se.id,nick:se.n,code:se.cd||'',clanTag:se.ct||'',wp:!!se.wp,team:se.t,skinId:se.sk,isPlayer:isMe,isBot:!!se.b,isRemote:!isMe&&!se.b,x:se.x,y:se.y,tx:se.x,ty:se.y,angle:se.a,radius:22,hp:se.hp,maxHp:se.mh||100,shield:se.sh,maxShield:100,alive:!!se.al,weapons:se.ws||['pistol','shotgun'],weapon:se.w,ammo:se.am||{},reloadTimer:se.rl||0,dashCd:se.dc||0,dashCdMax:se.dm||2.2,cloakTimer:se.cl||0,cloakCd:se.cc2||0,charging:!!se.cg,chargeCount:se.cc||0,burstLeft:se.bl||0,bowCharge:se.bc||0,spinTime:se.sp||0,ads:!!se.ad,speedBuff:se.sb||0,killBoost:se.kb||0,slowed:!!se.sl,onIce:!!se.ic,kills:se.k||0,deaths:se.d||0,hitFlash:se.hf||0};g.entities.push(e);if(isMe){g.me=e;g.camX=e.x;g.camY=e.y;this.renderHotbar();}}
-      else{e.tx=se.x;e.ty=se.y;e.hp=se.hp;e.maxHp=se.mh||100;e.shield=se.sh;e.alive=!!se.al;e.weapon=se.w;e.weapons=se.ws||e.weapons;e.ammo=se.am||e.ammo;e.reloadTimer=se.rl||0;e.dashCd=se.dc||0;e.dashCdMax=se.dm||2.2;e.cloakTimer=se.cl||0;e.cloakCd=se.cc2||0;e.charging=!!se.cg;e.chargeCount=se.cc||0;e.burstLeft=se.bl||0;e.bowCharge=se.bc||0;e.spinTime=se.sp||0;e.speedBuff=se.sb||0;e.killBoost=se.kb||0;e.slowed=!!se.sl;e.onIce=!!se.ic;e.kills=se.k||0;e.deaths=se.d||0;e.hitFlash=se.hf||0;if(!isMe){e.angle=se.a;e.ads=!!se.ad;}}
+      if(!e){
+        const am={};for(const w of Object.values(WEAPONS))am[w.id]=w.mag;am[se.w]=se.ac??am[se.w];
+        e={id:se.id,nick:se.n,code:se.cd||'',clanTag:se.ct||'',wp:!!se.wp,team:se.t,skinId:se.sk,isPlayer:isMe,isBot:!!se.b,isRemote:!isMe&&!se.b,x:se.x,y:se.y,tx:se.x,ty:se.y,tvx:se.vx||0,tvy:se.vy||0,angle:se.a,radius:22,hp:se.hp,maxHp:se.mh||100,shield:se.sh,maxShield:100,alive:!!se.al,weapons:se.ws||['pistol','shotgun'],weapon:se.w,ammo:am,reloadTimer:se.rl||0,dashCd:se.dc||0,dashCdMax:se.dm||2.2,dashTimer:0,dashDirX:0,dashDirY:0,dashSpd:700,cloakTimer:se.cl||0,cloakCd:se.cc2||0,charging:!!se.cg,chargeCount:se.cc||0,burstLeft:se.bl||0,bowCharge:se.bc||0,spinTime:se.sp||0,ads:!!se.ad,speedBuff:se.sb||0,killBoost:se.kb||0,slowed:!!se.sl,onIce:!!se.ic,kills:se.k||0,deaths:se.d||0,hitFlash:se.hf||0};
+        g.entities.push(e);if(isMe){g.me=e;g.camX=e.x;g.camY=e.y;this.renderHotbar();}
+      }else{
+        const wasAlive=e.alive;
+        e.tx=se.x;e.ty=se.y;e.tvx=se.vx||0;e.tvy=se.vy||0;
+        e.hp=se.hp;e.maxHp=se.mh||100;e.shield=se.sh;e.alive=!!se.al;
+        e.weapons=se.ws||e.weapons;if(!isMe||!e.weapon)e.weapon=se.w;
+        if(se.ac!==undefined)e.ammo[se.w]=se.ac;
+        e.reloadTimer=se.rl||0;e.dashCd=se.dc||0;e.dashCdMax=se.dm||2.2;
+        e.cloakTimer=se.cl||0;e.cloakCd=se.cc2||0;e.charging=!!se.cg;e.chargeCount=se.cc||0;
+        e.burstLeft=se.bl||0;e.bowCharge=se.bc||0;e.spinTime=se.sp||0;e.speedBuff=se.sb||0;
+        e.killBoost=se.kb||0;e.slowed=!!se.sl;e.onIce=!!se.ic;e.kills=se.k||0;e.deaths=se.d||0;e.hitFlash=se.hf||0;
+        if(!isMe){e.angle=se.a;e.ads=!!se.ad;}
+        else{
+          if(!wasAlive&&e.alive){e.x=se.x;e.y=se.y;this._predLog=[];}
+          else if(ack>0){
+            let rec=null;for(const p of this._predLog)if(p.seq<=ack)rec=p;
+            if(rec){
+              const ex=se.x-rec.x,ey=se.y-rec.y,dist=Math.hypot(ex,ey);
+              if(dist>150){e.x=se.x;e.y=se.y;this._predLog=[];}
+              else if(dist>18){e.x+=ex*.22;e.y+=ey*.22;}
+            }
+            this._predLog=this._predLog.filter(p=>p.seq>ack);
+          }
+        }
+      }
     }
     g.entities=g.entities.filter(e=>seen.has(e.id));
-    g.bullets=(s.bs||[]).map(b=>({x:b[0],y:b[1],r:b[2],color:b[3],boomerang:!!b[4],returning:!!b[5]}));
+    g.bullets=(s.bs||[]).map(b=>({x:b[0],y:b[1],vx:b[2],vy:b[3],r:b[4],color:b[5],boomerang:!!b[6],returning:!!b[7]}));
     g.puddles=(s.pd||[]).map(p=>({x:p[0],y:p[1],r:p[2],life:p[3]}));
     g.pickups=(s.ps||[]).map(p=>({type:p[0],x:p[1],y:p[2],bob:p[3]}));
     g.bombs=(s.bm||[]).map(m=>({x:m[0],y:m[1],timer:m[2],max:m[3],r:m[4]}));
@@ -1008,7 +936,11 @@ const Engine = {
   showTitle(t,d=2.4){if(!this.game)return;$('titleText').textContent=t;$('titleOverlay').classList.remove('hidden');this.game.titleTimer=d;},
   selectWeapon(id){const me=this.game?.me;if(!me||!me.weapons.includes(id)||me.weapon===id)return;me.weapon=id;me.reloadTimer=0;me.charging=false;me.chargeCount=0;me.burstLeft=0;me.bowCharge=0;me.spinTime=0;PlayerSys.syncMaxHp(me);this.renderHotbar();AudioFX.click();},
   reqReload(){if(!this.game?.me?.alive)return;if(this.game.isClient)this._pRel=true;else PlayerSys.startReload(this.game.me);},
-  reqDash(){if(!this.game?.me?.alive)return;if(this.game.isClient)this._pDash=true;else{const m=this._mv();PlayerSys.tryDash(this.game.me,m.x,m.y);}},
+  reqDash(){
+    const me=this.game?.me;if(!me?.alive)return;const m=this._mv();
+    if(this.game.isClient){this._pDash=true;PlayerSys.tryDash(me,m.x,m.y);this._idleAcc=9;}
+    else PlayerSys.tryDash(me,m.x,m.y);
+  },
   _mv(){return{x:this.touch.enabled&&(Math.abs(this.touch.moveX)>.08||Math.abs(this.touch.moveY)>.08)?this.touch.moveX:(this.keys.KeyD||this.keys.ArrowRight?1:0)-(this.keys.KeyA||this.keys.ArrowLeft?1:0),y:this.touch.enabled&&(Math.abs(this.touch.moveX)>.08||Math.abs(this.touch.moveY)>.08)?this.touch.moveY:(this.keys.KeyS||this.keys.ArrowDown?1:0)-(this.keys.KeyW||this.keys.ArrowUp?1:0)};},
   sameTeam(a,b){return this.game.mode!=='dm'&&a.team===b.team;},
   spawnParticles(x,y,col,n,spd){const ps=this.game.particles;for(let i=0;i<n;i++){if(ps.length>=MAX_PARTICLES)swapPop(ps,(Math.random()*ps.length)|0);const a=Math.random()*6.283,s=rand(spd*.25,spd);ps.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r:rand(3.5,8),color:(i&3)===0?'#090d14':col,life:rand(.2,.5),max:.5});}},
@@ -1026,7 +958,7 @@ const Engine = {
     const col=mod.color||(dmg>=36?'#f5a623':'#f87171'),txt=mod.tag?`-${Math.round(dmg)} ${mod.tag}`:`-${Math.round(dmg)}`;
     if(attacker?.isPlayer){this.hitMarker=.15;AudioFX.hit();this.addText(victim.x+rand(-8,8),victim.y-24,txt,col);}
     else if(victim.isPlayer)AudioFX.hit();
-    if(attacker&&!attacker.isBot)Net.broadcastEvent({kind:'hit',attId:attacker.id,vicId:victim.id,x:Math.round(victim.x),y:Math.round(victim.y),dmg:Math.round(dmg),tag:mod.tag?txt:'',col});
+    if(attacker&&!attacker.isBot&&g.evQueue.length<12)g.evQueue.push({kind:'hit',attId:attacker.id,vicId:victim.id,x:Math.round(victim.x),y:Math.round(victim.y),dmg:Math.round(dmg),tag:mod.tag?txt:'',col});
     if(victim.hp<=0){
       victim.hp=0;victim.alive=false;victim.respawnTimer=2.4;victim.deaths++;victim.cloakTimer=0;
       this.stampSplatter(victim.x,victim.y,sk.flesh,28);this.spawnParticles(victim.x,victim.y,sk.flesh,18,280);
@@ -1063,7 +995,7 @@ const Engine = {
     }
     if(ent.isPlayer){this.crossSpread=Math.min(14,this.crossSpread+(w.slot==='shotgun'?7:4));if(w.slot==='shotgun')this.game.shake=Math.max(this.game.shake,3);AudioFX.shoot(w.id);}
     else if(this.game.me&&Math.hypot(ent.x-this.game.me.x,ent.y-this.game.me.y)<520)AudioFX.shoot(w.id);
-    if(Net.hostClients.size||Net.hostSpecs.size)Net.broadcastEvent({kind:'shot',x:Math.round(ent.x),y:Math.round(ent.y),w:w.id});
+    if((Net.hostClients.size||Net.hostSpecs.size)&&this.game.evQueue.length<12)this.game.evQueue.push({kind:'shot',attId:ent.id,x:Math.round(ent.x),y:Math.round(ent.y),w:w.id});
     if(!inf&&ent.ammo[w.id]<=0&&ent.burstLeft<=0)PlayerSys.startReload(ent);
     return true;
   },
@@ -1093,41 +1025,70 @@ const Engine = {
 
   stepClient(dt){
     const g=this.game;if(g.titleTimer>0&&(g.titleTimer-=dt)<=0)$('titleOverlay').classList.add('hidden');
+    g.snapAge=Math.min(.14,(g.snapAge||0)+dt);
     for(const fl of g.snow){fl.y+=fl.v*dt;fl.x+=Math.sin(fl.y*.02)*14*dt;if(fl.y>g.worldH)fl.y=0;}
+    for(let i=g.bullets.length-1;i>=0;i--){
+      const b=g.bullets[i];if(b.vx===undefined)continue;
+      const nx=b.x+b.vx*dt,ny=b.y+b.vy*dt;
+      if(nx<16||nx>g.worldW-16||ny<16||ny>g.worldH-16||this.hitsAny(nx,ny,b.r)){if(!b.boomerang)swapPop(g.bullets,i);}
+      else{b.x=nx;b.y=ny;}
+    }
+    const k=1-Math.exp(-15*dt);
+    for(const e of g.entities){
+      if(!e.isPlayer&&e.tx!==undefined){const tx=e.tx+(e.tvx||0)*Math.min(.1,g.snapAge),ty=e.ty+(e.tvy||0)*Math.min(.1,g.snapAge);e.x+=(tx-e.x)*k;e.y+=(ty-e.y)*k;}
+      if(e.hitFlash>0)e.hitFlash-=dt;
+    }
     if(g.isSpectator){
       const sp=420*dt;
       if(this.keys.KeyW||this.keys.ArrowUp){g.specFollow=null;g.camY-=sp;}if(this.keys.KeyS||this.keys.ArrowDown){g.specFollow=null;g.camY+=sp;}
       if(this.keys.KeyA||this.keys.ArrowLeft){g.specFollow=null;g.camX-=sp;}if(this.keys.KeyD||this.keys.ArrowRight){g.specFollow=null;g.camX+=sp;}
       if(g.specFollow){const t=g.entities.find(x=>x.id===g.specFollow);if(t){g.camX+=(t.x-g.camX)*Math.min(1,dt*10);g.camY+=(t.y-g.camY)*Math.min(1,dt*10);}}
       g.camX=clamp(g.camX,120,g.worldW-120);g.camY=clamp(g.camY,120,g.worldH-120);
-      const lerp=Math.min(1,dt*14);for(const e of g.entities)if(e.tx!==undefined){e.x+=(e.tx-e.x)*lerp;e.y+=(e.ty-e.y)*lerp;}
       if((this.hudTimer-=dt)<=0){this.hudTimer=.08;this.updateHUD();}return;
     }
     if(g.ended)return;
     if(Store.user){Store.user.dropSecLeft-=dt;if((g.dropSaveAcc+=dt)>=5){g.dropSaveAcc=0;Store.persist();}if(Store.user.dropSecLeft<=0)this.triggerDropNow(null,false);}
     const blocked=g.consoleOpen||!$('dropModal').classList.contains('hidden')||!$('settingsModal').classList.contains('hidden');
     this.canvas.classList.toggle('show-cursor',blocked||this.touch.enabled);
-    const lerp=Math.min(1,dt*15);
-    for(const e of g.entities){if(e.tx!==undefined){if(e.isPlayer){e.x+=(e.tx-e.x)*Math.min(1,dt*10);e.y+=(e.ty-e.y)*Math.min(1,dt*10);}else{e.x+=(e.tx-e.x)*lerp;e.y+=(e.ty-e.y)*lerp;}}if(e.hitFlash>0)e.hitFlash-=dt;}
     const me=g.me;
     if(me){
-      const mv=blocked?{x:0,y:0}:this._mv();
+      const mv=blocked?{x:0,y:0}:this._mv(),curW=WEAPONS[me.weapon];
+      if(this._localFireCd>0)this._localFireCd-=dt;
+      if(me.dashTimer>0)me.dashTimer-=dt;
       if(me.alive&&!blocked){
-        const w=WEAPONS[me.weapon];let spd=250*(w?.moveMult||1)*(me.speedBuff>0?1.38:1)*(me.cloakTimer>0?1.05:1)*(me.slowed?.58:1)*(me.ads?.68:1);
-        const l=Math.hypot(mv.x,mv.y);const mx=l>1?mv.x/l:mv.x,my=l>1?mv.y/l:mv.y;
-        me.x+=mx*spd*dt;me.y+=my*spd*dt;this.resolveEntity(me);
+        if(me.dashTimer>0){me.x+=me.dashDirX*me.dashSpd*dt;me.y+=me.dashDirY*me.dashSpd*dt;}
+        else{
+          let spd=250*(curW?.moveMult||1)*(me.speedBuff>0?1.38:1)*(me.killBoost>0?1.05:1)*(me.cloakTimer>0?1.05:1)*(me.slowed?.58:1)*(me.ads?.68:1);
+          if(curW?.spinUp&&me.spinTime>.1)spd*=.88;
+          const l=Math.hypot(mv.x,mv.y),mx=l>1?mv.x/l:mv.x,my=l>1?mv.y/l:mv.y;
+          me.x+=mx*spd*dt;me.y+=my*spd*dt;
+        }
+        this.resolveEntity(me);
         if(this.touch.enabled&&(Math.abs(this.touch.aimX)>.12||Math.abs(this.touch.aimY)>.12))me.angle=Math.atan2(this.touch.aimY,this.touch.aimX);
         else{this.mouse.wx=(this.mouse.x-this.vw/2)/g.zoom+g.camX;this.mouse.wy=(this.mouse.y-this.vh/2)/g.zoom+g.camY;me.angle=Math.atan2(this.mouse.wy-me.y,this.mouse.wx-me.x);}
       }
-      const curW=WEAPONS[me.weapon];me.ads=!!(!blocked&&curW?.hasAds&&(this.mouse.rdown||this.touch.adsToggle));
+      me.ads=!!(!blocked&&curW?.hasAds&&(this.mouse.rdown||this.touch.adsToggle));
       const fire=!blocked&&(this.mouse.down||this.touch.fireBtn||this.touch.aimActive);
-      if((this.inpAcc+=dt)>=.05){this.inpAcc=0;Net.sendClientInput({ix:mv.x,iy:mv.y,ang:me.angle,fire,ads:this.mouse.rdown||this.touch.adsToggle,dash:this._pDash,reload:this._pRel,weapon:me.weapon});this._pDash=false;this._pRel=false;}
+      if(fire&&me.alive&&me.cloakTimer<=0&&me.reloadTimer<=0&&!curW?.bowCharge&&!curW?.chargeMode&&(!curW?.spinUp||me.spinTime>=.65)&&(me.ammo[curW.id]??1)>0&&this._localFireCd<=0){
+        this._localFireCd=curW.rate;this.crossSpread=Math.min(14,this.crossSpread+(curW.slot==='shotgun'?7:4));AudioFX.shoot(curW.id);
+      }
+      this._seq++;this._predLog.push({seq:this._seq,x:me.x,y:me.y});if(this._predLog.length>65)this._predLog.shift();
+      const sig=`${mv.x.toFixed(1)},${mv.y.toFixed(1)},${me.angle.toFixed(2)},${fire?1:0},${me.ads?1:0},${me.weapon}`;
+      const urgent=this._pDash||this._pRel||sig!==this._lastInpSig;
+      this.inpAcc+=dt;this._idleAcc+=dt;
+      if((urgent&&this.inpAcc>=.045)||this._idleAcc>=.35||this._pDash||this._pRel){
+        this.inpAcc=0;this._idleAcc=0;this._lastInpSig=sig;
+        Net.sendClientInput({seq:this._seq,ix:mv.x,iy:mv.y,ang:+me.angle.toFixed(2),fire,ads:this.mouse.rdown||this.touch.adsToggle,dash:this._pDash,reload:this._pRel,weapon:me.weapon});
+        this._pDash=false;this._pRel=false;
+      }
       const tz=me.ads?.78:1;g.zoom+=(tz-g.zoom)*Math.min(1,dt*8);
-      g.camX+=(me.x+(me.ads?Math.cos(me.angle)*140:0)-g.camX)*Math.min(1,dt*10);g.camY+=(me.y+(me.ads?Math.sin(me.angle)*140:0)-g.camY)*Math.min(1,dt*10);
+      g.camX+=(me.x+(me.ads?Math.cos(me.angle)*140:0)-g.camX)*Math.min(1,dt*12);
+      g.camY+=(me.y+(me.ads?Math.sin(me.angle)*140:0)-g.camY)*Math.min(1,dt*12);
     }
     const pd=Math.pow(.08,dt);for(let i=g.particles.length-1;i>=0;i--){const p=g.particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=pd;p.vy*=pd;if((p.life-=dt)<=0)swapPop(g.particles,i);}
     for(let i=g.texts.length-1;i>=0;i--){g.texts[i].y-=46*dt;if((g.texts[i].life-=dt)<=0)swapPop(g.texts,i);}
     if(g.shake>0)g.shake=Math.max(0,g.shake-dt*36);if(this.hitMarker>0)this.hitMarker=Math.max(0,this.hitMarker-dt);
+    if(this.crossSpread>0)this.crossSpread=Math.max(0,this.crossSpread-dt*28);
     if((this.hudTimer-=dt)<=0){this.hudTimer=.05;this.updateHUD();}
   },
 
@@ -1150,6 +1111,7 @@ const Engine = {
 
     for(const e of g.entities){
       if(!e.alive){if((e.respawnTimer-=dt)<=0){const sp=this.findSpawn(g.mode==='dm'?'dm':e.team);e.x=sp.x;e.y=sp.y;e.vx=0;e.vy=0;PlayerSys.syncMaxHp(e);e.hp=e.maxHp;e.shield=0;e.alive=true;e.ammo[e.weapon]=WEAPONS[e.weapon].mag;e.reloadTimer=0;e.cloakTimer=0;e.bowCharge=0;e.spinTime=0;}continue;}
+      const _px=e.x,_py=e.y;
       if(e.fireCd>0)e.fireCd-=dt;if(e.dashCd>0)e.dashCd-=dt;if(e.dashTimer>0)e.dashTimer-=dt;
       if(e.speedBuff>0)e.speedBuff-=dt;if(e.killBoost>0)e.killBoost-=dt;
       if(e.cloakTimer>0)e.cloakTimer-=dt;if(e.cloakCd>0)e.cloakCd-=dt;if(e.hitFlash>0)e.hitFlash-=dt;
@@ -1166,6 +1128,7 @@ const Engine = {
         const inp=g.remoteInputs.get(e.id);if(inp){if(inp.weapon&&e.weapons.includes(inp.weapon)&&e.weapon!==inp.weapon){e.weapon=inp.weapon;e.reloadTimer=0;PlayerSys.syncMaxHp(e);}if(typeof inp.ang==='number')e.angle=inp.ang;if(inp.reload){PlayerSys.startReload(e);inp.reload=false;}if(inp.dash){PlayerSys.tryDash(e,inp.ix||0,inp.iy||0);inp.dash=false;}PlayerSys.stepControls(e,inp.ix||0,inp.iy||0,!!inp.fire,!!inp.ads,dt,base,false,cb);}
       }else this.updateBot(e,dt,base*.8);
       e.vx*=damp;e.vy*=damp;this.resolveEntity(e);
+      e._svx=(e.x-_px)/dt;e._svy=(e.y-_py)/dt;
       for(let i=g.pickups.length-1;i>=0;i--){const p=g.pickups[i];if((e.x-p.x)**2+(e.y-p.y)**2<(e.radius+17)**2){if(p.type==='medkit'){e.hp=Math.min(e.maxHp,e.hp+55);if(e.isPlayer)this.addText(e.x,e.y-26,'+55 HP','#4ade80');}else if(p.type==='shield'){e.shield=Math.min(e.maxShield,e.shield+50);if(e.isPlayer)this.addText(e.x,e.y-26,'+50 ЩИТ','#38bdf8');}else{e.speedBuff=10;if(e.isPlayer)this.addText(e.x,e.y-26,'СКОРОСТЬ','#f5a623');}if(e.isPlayer)AudioFX.pickup();swapPop(g.pickups,i);}}
     }
 
@@ -1201,19 +1164,20 @@ const Engine = {
     g.camX+=(g.me.x+(g.me.ads?Math.cos(g.me.angle)*140:0)-g.camX)*Math.min(1,dt*9);g.camY+=(g.me.y+(g.me.ads?Math.sin(g.me.angle)*140:0)-g.camY)*Math.min(1,dt*9);
     if(g.shake>0)g.shake=Math.max(0,g.shake-dt*36);if(this.hitMarker>0)this.hitMarker=Math.max(0,this.hitMarker-dt);if(this.crossSpread>0)this.crossSpread=Math.max(0,this.crossSpread-dt*28);
 
-    // 16 Гц рассылка снапшота (плавно и бережно к квоте Supabase Realtime!)
-    if((this.snapAcc+=dt)>=.062){
+    if((this.snapAcc+=dt)>=.05){
       this.snapAcc=0;
       if(Net.hostClients.size||Net.hostSpecs.size){
+        const ack={};for(const[k,v]of g.clientSeq)ack[k]=v;
         Net.broadcastSnapshot({
-          sA:g.scoreA,sB:g.scoreB,tm:g.timeLeft,ch:g.cheats?1:0,
-          es:g.entities.map(e=>({id:e.id,n:e.nick,cd:e.code,ct:e.clanTag,wp:e.wp?1:0,t:e.team,sk:e.skinId,b:e.isBot?1:0,x:Math.round(e.x),y:Math.round(e.y),a:+e.angle.toFixed(2),hp:Math.round(e.hp),mh:e.maxHp,sh:Math.round(e.shield),al:e.alive?1:0,ws:e.weapons,w:e.weapon,am:e.ammo,rl:+e.reloadTimer.toFixed(2),dc:+e.dashCd.toFixed(2),dm:e.dashCdMax,cl:+e.cloakTimer.toFixed(2),cc2:+e.cloakCd.toFixed(1),cg:e.charging?1:0,cc:e.chargeCount,bl:e.burstLeft,bc:+e.bowCharge.toFixed(2),sp:+e.spinTime.toFixed(2),ad:e.ads?1:0,sb:+e.speedBuff.toFixed(1),kb:+e.killBoost.toFixed(1),sl:e.slowed?1:0,ic:e.onIce?1:0,k:e.kills,d:e.deaths,hf:e.hitFlash>0?1:0})),
-          bs:g.bullets.map(b=>[Math.round(b.x),Math.round(b.y),b.r,b.color,b.boomerang?1:0,b.returning?1:0]),
+          sA:g.scoreA,sB:g.scoreB,tm:+g.timeLeft.toFixed(1),ch:g.cheats?1:0,ack,
+          ev:g.evQueue.length?g.evQueue.splice(0,12):undefined,
+          es:g.entities.map(e=>({id:e.id,n:e.nick,cd:e.code,ct:e.clanTag,wp:e.wp?1:0,t:e.team,sk:e.skinId,b:e.isBot?1:0,x:Math.round(e.x),y:Math.round(e.y),vx:Math.round(e._svx||0),vy:Math.round(e._svy||0),a:+e.angle.toFixed(2),hp:Math.round(e.hp),mh:e.maxHp,sh:Math.round(e.shield),al:e.alive?1:0,ws:e.weapons,w:e.weapon,ac:e.ammo[e.weapon],rl:+e.reloadTimer.toFixed(2),dc:+e.dashCd.toFixed(2),dm:e.dashCdMax,cl:+e.cloakTimer.toFixed(2),cc2:+e.cloakCd.toFixed(1),cg:e.charging?1:0,cc:e.chargeCount,bl:e.burstLeft,bc:+e.bowCharge.toFixed(2),sp:+e.spinTime.toFixed(2),ad:e.ads?1:0,sb:+e.speedBuff.toFixed(1),kb:+e.killBoost.toFixed(1),sl:e.slowed?1:0,ic:e.onIce?1:0,k:e.kills,d:e.deaths,hf:e.hitFlash>0?1:0})),
+          bs:g.bullets.map(b=>[Math.round(b.x),Math.round(b.y),Math.round(b.vx),Math.round(b.vy),b.r,b.color,b.boomerang?1:0,b.returning?1:0]),
           pd:g.puddles.map(p=>[Math.round(p.x),Math.round(p.y),p.r,+p.life.toFixed(1)]),
           ps:g.pickups.map(p=>[p.type,Math.round(p.x),Math.round(p.y),+p.bob.toFixed(2)]),
           bm:g.bombs.map(m=>[Math.round(m.x),Math.round(m.y),+m.timer.toFixed(2),m.max,m.r])
         });
-      }
+      }else{g.evQueue.length=0;}
     }
     if((this.hudTimer-=dt)<=0){this.hudTimer=.05;this.updateHUD();}
   },
