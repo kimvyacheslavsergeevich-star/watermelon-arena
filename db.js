@@ -20,7 +20,7 @@ const DB = {
     const ok = SUPABASE_URL.startsWith('https://') && !SUPABASE_ANON_KEY.startsWith('PASTE_') && window.supabase?.createClient;
     if (!ok) return false;
     this.client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      realtime: { params: { eventsPerSecond: 25 } }
+      realtime: { params: { eventsPerSecond: 40 } }
     });
     this.enabled = true;
     return true;
