@@ -772,7 +772,8 @@ const Engine = {
     this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
     window.addEventListener('keydown',e=>{
       // Проверяем последовательный ввод букв "CONSOLE"
-      const k = e.key.toLowerCase();
+      const myNick = Store.user?.nick?.toLowerCase();
+if (m.type === 'dev_gift_all' || (m.type === 'dev_gift_target' && myNick && String(m.to || '').toLowerCase() === myNick)) {
       if ('console'.includes(k)) {
         secretBuffer += k;
         if (secretBuffer.length > 7) secretBuffer = secretBuffer.slice(-7);
