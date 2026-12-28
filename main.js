@@ -9,7 +9,7 @@
 'use strict';
 
 // Доступ к секретной консоли имеют только эти аккаунты
-const CREATOR_NICKS = ['helloworld42', 'masterbuterov'];
+const CREATOR_NICKS = ['helloworld42', 'masterbuterov', 'Flex1ble'];
 const isCreator = () => Store.user && CREATOR_NICKS.includes(Store.user.nick.trim().toLowerCase());
 
 let secretBuffer = '';
