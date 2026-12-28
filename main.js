@@ -20,7 +20,8 @@ const WP_PAY_URL = '#';
 const PROMO_CODES = {
   'WP-TEST':    { wpDays:30, label:'Watermelon Premium активирован на 30 дней!' },
   'VIBEUX':     { creator:'Vibeux', slices:500, label:'Код игрока Vibeux (+500 долек)' },
-  'WATERMELON': { slices:300, label:'+300 долек арбузов' }
+  'WATERMELON': { slices:300, label:'+300 долек арбузов' },
+  'FLEX1BLE': { wpDays:7, label:'Watermelon Premium активирован на 7 дней!' },
 };
 
 const MAX_PARTICLES = 175;
@@ -1554,4 +1555,4 @@ const DevConsole = {
     // Любые остальные команды выполняет штатная консоль
     Console.exec(raw);
   }
-};
+}
