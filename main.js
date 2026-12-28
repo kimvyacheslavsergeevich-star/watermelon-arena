@@ -1097,22 +1097,45 @@ reqDash(){
       else{b.x=nx;b.y=ny;}
     }
 const nowMs=performance.now(),renderTime=nowMs-100;
-    for(const e of g.entities){
+for(const e of g.entities){
       if(e.hitFlash>0)e.hitFlash-=dt;
-      if(e.isPlayer)continue;
-      const buf=this._snapBuf.get(e.id);
-      if(!buf||!buf.length)continue;
-      if(buf.length===1){e.x=buf[0].x;e.y=buf[0].y;e.angle=buf[0].a;continue;}
-      let placed=false;
-      for(let i=0;i<buf.length-1;i++){
-        const s0=buf[i],s1=buf[i+1];
-        if(renderTime>=s0.t&&renderTime<=s1.t){
-          const t=clamp((renderTime-s0.t)/Math.max(1,s1.t-s0.t),0,1);
-          e.x=s0.x+(s1.x-s0.x)*t;e.y=s0.y+(s1.y-s0.y)*t;
-          let da=((s1.a-s0.a+Math.PI)%(Math.PI*2))-Math.PI;if(da<-Math.PI)da+=Math.PI*2;
-          e.angle=s0.a+da*t;placed=true;break;
-        }
+      if(e.isBot){PlayerSys.stepEntity(e,dt,g,cb);this.updateBot(e,dt,250*(WEAPONS[e.weapon]?.moveMult||1));this.resolveEntity(e);continue;}
+      if(e.isRemote){
+        const inp=g.remoteInputs.get(e.id)||{};
+        if(inp.weapon&&e.weapons.includes(inp.weapon))e.weapon=inp.weapon;
+        e.angle=inp.ang??e.angle;e.ads=!!inp.ads;
+        if(inp.reload){PlayerSys.startReload(e);inp.reload=false;}
+        if(inp.dash){PlayerSys.tryDash(e,inp.ix||0,inp.iy||0);inp.dash=false;}
+        PlayerSys.stepEntity(e,dt,g,cb);
+        const curW=WEAPONS[e.weapon];
+        let spd=250*(curW?.moveMult||1)*(e.speedBuff>0?1.38:1)*(e.killBoost>0?1.05:1)*(e.cloakTimer>0?1.05:1)*(e.slowed?.58:1)*(e.ads?.68:1);
+        const l=Math.hypot(inp.ix||0,inp.iy||0),mx=l>1?(inp.ix||0)/l:(inp.ix||0),my=l>1?(inp.iy||0)/l:(inp.iy||0);
+        if(e.dashTimer>0){e.x+=e.dashDirX*e.dashSpd*dt;e.y+=e.dashDirY*e.dashSpd*dt;}
+        else{e.x+=(mx*spd+e.vx)*dt;e.y+=(my*spd+e.vy)*dt;}
+        this.resolveEntity(e);
+        if(inp.fire)this.fireWeapon(e);
+        continue;
       }
+      const mv=blocked?{x:0,y:0}:this._mv(),curW=WEAPONS[e.weapon];
+      e.ads=!!(!blocked&&curW?.hasAds&&(this.mouse.rdown||this.touch.adsToggle));
+      if(this.mouse.wx!==undefined){this.mouse.wx=(this.mouse.x-this.vw/2)/g.zoom+g.camX;this.mouse.wy=(this.mouse.y-this.vh/2)/g.zoom+g.camY;if(e.alive&&!blocked)e.angle=Math.atan2(this.mouse.wy-e.y,this.mouse.wx-e.x);}
+      if(this.touch.enabled&&(Math.abs(this.touch.aimX)>.12||Math.abs(this.touch.aimY)>.12)&&e.alive&&!blocked)e.angle=Math.atan2(this.touch.aimY,this.touch.aimX);
+      PlayerSys.stepEntity(e,dt,g,cb);
+      let spd=250*(curW?.moveMult||1)*(e.speedBuff>0?1.38:1)*(e.killBoost>0?1.05:1)*(e.cloakTimer>0?1.05:1)*(e.slowed?.58:1)*(e.ads?.68:1);
+      if(curW?.spinUp&&e.spinTime>.1)spd*=.88;
+      const l=Math.hypot(mv.x,mv.y),mx=l>1?mv.x/l:mv.x,my=l>1?mv.y/l:mv.y;
+      if(e.dashTimer>0){e.x+=e.dashDirX*e.dashSpd*dt;e.y+=e.dashDirY*e.dashSpd*dt;}
+      else{e.x+=(mx*spd+e.vx)*dt;e.y+=(my*spd+e.vy)*dt;}
+      this.resolveEntity(e);
+      if(!blocked&&(this.mouse.down||this.touch.fireBtn||this.touch.aimActive))this.fireWeapon(e);
+      for(let i=g.pickups.length-1;i>=0;i--){
+        const p=g.pickups[i];if(!e.alive||Math.hypot(e.x-p.x,e.y-p.y)>e.radius+18)continue;
+        if(p.type==='medkit')e.hp=Math.min(e.maxHp,e.hp+40);
+        else if(p.type==='shield')e.shield=Math.min(e.maxShield,e.shield+50);
+        else e.speedBuff=4.5;
+        if(e.isPlayer)AudioFX.pickup();swapPop(g.pickups,i);
+      }
+    }
       if(!placed){
         const last=buf[buf.length-1],age=Math.min(.09,Math.max(0,(nowMs-last.t)/1000));
         e.x=last.x+(last.vx||0)*age;e.y=last.y+(last.vy||0)*age;e.angle=last.a;
