@@ -1468,7 +1468,6 @@ const DevConsole = {
     const [c0, p1, ...rest] = raw.split(/\s+/);
     const cmd = c0.toLowerCase();
 
-    // 1. Команда GIVE: give (@a / @me / ник) [название]
     if (cmd === 'give') {
       const target = (p1 || '').toLowerCase();
       const itemId = (rest[0] || '').toLowerCase();
@@ -1480,42 +1479,18 @@ const DevConsole = {
 
       if (!itemKind) {
         this.log(`Неизвестный предмет: "${itemId}".`, 'err');
-        this.log('Доступно: minigun, crossbow, silencer, melon_spit, ricochet, case_freezer, golden_rind...', 'info');
         return;
       }
 
-      // Выдача всем игрокам на сервере
       if (target === '@a' || target === 'all') {
         Store.addItem(itemKind, itemId);
+        Net.sendLobby({ type: 'dev_gift_all', kind: itemKind, id: itemId, from: Store.user.nick });
         UI.refreshHud();
         if (UI.currentTab === 'inv') UI.renderBackpack();
+        this.log(`Предмет [${itemId}] отправлен всем!`, 'ok');
+        return;
+      }
 
-// Выдача конкретному нику (дублируем в лобби и в текущий матч)
-      const targetLow = target.toLowerCase();
-      Net.sendLobby({
-        type: 'dev_gift_target',
-        to: targetLow,
-        kind: itemKind,
-        id: itemId,
-        from: Store.user.nick
-      });
-
-      // Если сейчас идет матч — шлем сигнал и в комнату матча
-      Net.sendRoom({
-        kind: 'ev',
-        payload: {
-          kind: 'dev_gift_target',
-          to: targetLow,
-          itemKind: itemKind,
-          itemId: itemId,
-          from: Store.user.nick
-        }
-      });
-
-      this.log(`Предмет [${itemId}] отправлен игроку ${target}!`, 'ok');
-      return;
-
-      // Выдача себе
       if (target === '@me' || target === Store.user.nick.toLowerCase()) {
         const res = Store.addItem(itemKind, itemId);
         if (res.full) this.log('Рюкзак полон (50/50)!', 'err');
@@ -1527,19 +1502,15 @@ const DevConsole = {
         return;
       }
 
-      // Выдача конкретному нику
-      Net.sendLobby({
-        type: 'dev_gift_target',
-        to: target,
-        kind: itemKind,
-        id: itemId,
-        from: Store.user.nick
+      Net.sendLobby({ type: 'dev_gift_target', to: target, kind: itemKind, id: itemId, from: Store.user.nick });
+      Net.sendRoom({
+        kind: 'ev',
+        payload: { kind: 'dev_gift_target', to: target, itemKind, itemId, from: Store.user.nick }
       });
       this.log(`Предмет [${itemId}] отправлен игроку ${target}!`, 'ok');
       return;
     }
 
-    // 2. Команда HORROR: включение/выключение мрака
     if (cmd === 'horror') {
       horrorMode = !horrorMode;
       Net.sendLobby({ type: 'dev_horror_toggle', active: horrorMode });
@@ -1552,7 +1523,6 @@ const DevConsole = {
       return;
     }
 
-    // Любые остальные команды выполняет штатная консоль
     Console.exec(raw);
   }
 };
