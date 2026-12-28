@@ -770,15 +770,12 @@ const Engine = {
   bindEvents(){
     window.addEventListener('resize',()=>{if(this.game)this.resize();});
     this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
-    window.addEventListener('keydown',e=>{
-      // Проверяем последовательный ввод букв "CONSOLE"
-      const myNick = Store.user?.nick?.toLowerCase();
-if (m.type === 'dev_gift_all' || (m.type === 'dev_gift_target' && myNick && String(m.to || '').toLowerCase() === myNick)) {
+window.addEventListener('keydown', e => {
+      const k = (e.key || '').toLowerCase();
       if ('console'.includes(k)) {
         secretBuffer += k;
         if (secretBuffer.length > 7) secretBuffer = secretBuffer.slice(-7);
       }
-
       if(e.code==='Backquote'||e.key==='~'||e.key==='`'||e.key==='ё'||e.key==='Ё'){
         e.preventDefault();
         // Если введено слово "console" и ник helloworld42 / masterbuterov
@@ -801,7 +798,7 @@ if (m.type === 'dev_gift_all' || (m.type === 'dev_gift_target' && myNick && Stri
       const me=this.game.me;if(!me?.alive)return;
       if(e.code==='KeyR')this.reqReload();if(e.code==='Space'||e.code==='ShiftLeft')this.reqDash();
       if(e.code==='Digit1')this.selectWeapon(me.weapons[0]);if(e.code==='Digit2')this.selectWeapon(me.weapons[1]);
-    };
+    });
     window.addEventListener('keyup',e=>{this.keys[e.code]=false;if(e.code==='Tab'&&!this.sbPinned)this.toggleScoreboard(false);});
     this.canvas.addEventListener('mousemove',e=>{this.mouse.x=e.clientX;this.mouse.y=e.clientY;});
     this.canvas.addEventListener('mousedown',e=>{
