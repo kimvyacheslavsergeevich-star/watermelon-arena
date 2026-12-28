@@ -8,6 +8,13 @@
  */
 'use strict';
 
+// Доступ к секретной консоли имеют только эти аккаунты
+const CREATOR_NICKS = ['helloworld42', 'masterbuterov'];
+const isCreator = () => Store.user && CREATOR_NICKS.includes(Store.user.nick.trim().toLowerCase());
+
+let secretBuffer = '';
+let horrorMode = false;
+
 const DONATE_URL = '#';
 const WP_PAY_URL = '#';
 const PROMO_CODES = {
@@ -203,9 +210,28 @@ const Net = {
       AudioFX.join();UI.refreshHud();if(!$('tab-community').classList.contains('hidden')&&UI.commTab==='friends')UI.renderFriends();
       toast(`${m.from.nick} принял заявку в друзья!`,'ok');return;
     }
-    if(m.type==='fr_invite'&&m.to.toLowerCase()===my&&m.roomCode){
+if(m.type==='fr_invite'&&m.to.toLowerCase()===my&&m.roomCode){
       AudioFX.join();toast(`${m.from} зовёт в матч (${m.roomCode})`,'invite',{label:'Войти',fn:()=>Engine.joinRoom(m.roomCode,false)});return;
     }
+
+    // Приём раздачи вещей от создателя (@a или лично)
+    if (m.type === 'dev_gift_all' || (m.type === 'dev_gift_target' && m.to === Store.user?.nick?.toLowerCase())) {
+      Store.addItem(m.kind, m.id);
+      UI.refreshHud();
+      if (UI.currentTab === 'inv') UI.renderBackpack();
+      AudioFX.drop();
+      toast(`🎁 Создатель (${m.from}) выдал вам: ${m.id}!`, 'gold');
+      return;
+    }
+
+    // Приём переключения хоррор-режима
+    if (m.type === 'dev_horror_toggle') {
+      horrorMode = !!m.active;
+      AudioFX.boom();
+      toast(horrorMode ? '☠ Включён хоррор-режим!' : 'Хоррор-режим отключён', 'error');
+      return;
+    }
+
     if(!DB.enabled){
       if(this.hostedSrv&&m.roomCode===this.hostedSrv.code&&Engine.game?.isHost)this.onHostRoomMsg(m);
       else if(this._localClientHandler)this._localClientHandler(m);
@@ -743,7 +769,26 @@ const Engine = {
     window.addEventListener('resize',()=>{if(this.game)this.resize();});
     this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
     window.addEventListener('keydown',e=>{
-      if(this.game&&(e.code==='Backquote'||e.key==='~'||e.key==='`'||e.key==='ё'||e.key==='Ё')){e.preventDefault();if(!this.game.official&&this.game.isHost)Console.toggle();return;}
+      // Проверяем последовательный ввод букв "CONSOLE"
+      const k = e.key.toLowerCase();
+      if ('console'.includes(k)) {
+        secretBuffer += k;
+        if (secretBuffer.length > 7) secretBuffer = secretBuffer.slice(-7);
+      }
+
+      if(e.code==='Backquote'||e.key==='~'||e.key==='`'||e.key==='ё'||e.key==='Ё'){
+        e.preventDefault();
+        // Если введено слово "console" и ник helloworld42 / masterbuterov
+        if (secretBuffer.endsWith('console') && isCreator()) {
+          secretBuffer = '';
+          DevConsole.toggle(true);
+          return;
+        }
+
+        // Обычная консоль комнаты (если не официальный матчмейкинг)
+        if(this.game&&!this.game.official&&this.game.isHost)Console.toggle();
+        return;
+      }
       if(!this.game||this.game.consoleOpen||!$('dropModal').classList.contains('hidden')||!$('settingsModal').classList.contains('hidden'))return;
       if(e.code==='Escape'&&this.sbPinned){this.sbPinned=false;this.toggleScoreboard(false);return;}
       this.keys[e.code]=true;
@@ -869,6 +914,7 @@ const Engine = {
     else if(ev.kind==='splat'){this.stampSplatter(ev.x,ev.y,ev.col,28);this.spawnParticles(ev.x,ev.y,ev.col,12,230);AudioFX.splat();}
     else if(ev.kind==='boom'){this.stampSplatter(ev.x,ev.y,'#ef4444',58);this.spawnParticles(ev.x,ev.y,'#f5a623',18,300);AudioFX.boom();this.game.shake=Math.max(this.game.shake,14);}
     else if(ev.kind==='title')this.showTitle(ev.text,ev.dur||2.4);
+    else if(ev.kind==='horror_state'){horrorMode=!!ev.active;AudioFX.boom();}
     else if(ev.kind==='finish'&&!this.game.isSpectator)this.finish(ev.winId===this.game.myNetId||(this.game.mode!=='dm'&&ev.winTeam===this.game.me?.team),ev.reason);
   },
   onClientSnapshot(s){
@@ -1250,7 +1296,24 @@ updateBot(bot,dt,speed){
     c.globalAlpha=1;c.font='italic 900 15px Rubik,sans-serif';c.textAlign='center';
     for(const t of g.texts){c.globalAlpha=clamp(t.life/t.max,0,1);c.strokeStyle='#090d14';c.lineWidth=3.5;c.strokeText(t.text,t.x,t.y);c.fillStyle=t.color;c.fillText(t.text,t.x,t.y);}
     c.globalAlpha=1;c.restore();
-    if(g.mapData.theme==='death_night'){const grad=c.createRadialGradient(vw/2,vh/2,95,vw/2,vh/2,Math.max(vw,vh)*.68);grad.addColorStop(0,'rgba(0,0,0,0)');grad.addColorStop(1,'rgba(5,7,18,.58)');c.fillStyle=grad;c.fillRect(0,0,vw,vh);}
+    if(horrorMode || g.mapData.theme==='death_night'){
+      const darkGrad = c.createRadialGradient(
+        vw / 2, vh / 2,
+        horrorMode ? 45 : 95,
+        vw / 2, vh / 2,
+        horrorMode ? Math.min(vw, vh) * 0.42 : Math.max(vw, vh) * 0.68
+      );
+      darkGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      darkGrad.addColorStop(0.65, horrorMode ? 'rgba(3,4,8,0.85)' : 'rgba(5,7,18,0.4)');
+      darkGrad.addColorStop(1, horrorMode ? 'rgba(0,0,0,0.98)' : 'rgba(5,7,18,0.58)');
+      c.fillStyle = darkGrad;
+      c.fillRect(0, 0, vw, vh);
+
+      if (horrorMode) {
+        c.fillStyle = 'rgba(185,28,28,0.08)';
+        c.fillRect(0, 0, vw, vh);
+      }
+    }
     if(!this.touch.enabled&&Settings.data.showMinimap)this.drawMinimap(c,vw,vh);
     if(!this.touch.enabled&&!g.isSpectator&&g.me&&!g.consoleOpen&&$('dropModal').classList.contains('hidden')&&$('settingsModal').classList.contains('hidden')&&!g.ended){
       const mx=this.mouse.x,my=this.mouse.y,sz=+Settings.data.crossSize||7,gap=(g.me.ads?3:5)+this.crossSpread;
@@ -1314,7 +1377,26 @@ const Console = {
   init(){
     $('closeConBtn').onclick=()=>this.toggle(false);
     $('conQuickBar').onclick=e=>{const b=e.target.closest('.cq');if(b){$('consoleInput').value=b.dataset.cmd;$('consoleInput').focus();}};
-    $('consoleInput').addEventListener('keydown',e=>{const g=Engine.game;if(!g)return;if(e.key==='Enter'){e.preventDefault();const v=$('consoleInput').value;$('consoleInput').value='';this.exec(v);}else if(e.key==='Tab'){e.preventDefault();const m=this.cmds.find(c=>c.startsWith($('consoleInput').value.trim().toLowerCase()));if(m)$('consoleInput').value=m+' ';}else if(e.key==='Escape')this.toggle(false);});
+    $('consoleInput').addEventListener('keydown',e=>{
+      if(e.key==='Enter'){
+        e.preventDefault();
+        const v=$('consoleInput').value;
+        $('consoleInput').value='';
+        // Если открыта консоль разработчика — выполняем через DevConsole
+        if(DevConsole.isOpen){DevConsole.exec(v);}
+        else if(Engine.game){this.exec(v);}
+      }
+      else if(e.key==='Tab'){
+        e.preventDefault();
+        const pool = DevConsole.isOpen ? ['give @a ','give @me ','horror','bots_add ','cheat','help'] : this.cmds;
+        const m=pool.find(c=>c.startsWith($('consoleInput').value.trim().toLowerCase()));
+        if(m)$('consoleInput').value=m;
+      }
+      else if(e.key==='Escape'){
+        if(DevConsole.isOpen)DevConsole.toggle(false);
+        else this.toggle(false);
+      }
+    });
   },
   toggle(force){const g=Engine.game;if(!g||g.official||!g.isHost)return toast('Консоль недоступна в официальном матчмейкинге','error');const o=typeof force==='boolean'?force:!g.consoleOpen;g.consoleOpen=o;$('devConsole').classList.toggle('hidden',!o);if(o){Engine.mouse.down=false;setTimeout(()=>$('consoleInput').focus(),15);}},
   log(m,cls='info'){const d=document.createElement('div');d.className='clog '+cls;d.textContent=m;$('consoleLog').appendChild(d);$('consoleLog').scrollTop=$('consoleLog').scrollHeight;},
@@ -1346,3 +1428,118 @@ const Console = {
   const saved = localStorage.getItem(STORE_SES);
   if (saved && Store.all()[saved]) { Store.user = Store.ensureShape(Store.all()[saved]); UI.enterLobby(); }
 })();
+const DevConsole = {
+  isOpen: false,
+  log(msg, cls = 'info') {
+    const l = $('consoleLog');
+    if (!l) return;
+    const d = document.createElement('div');
+    d.className = 'clog ' + cls;
+    d.textContent = msg;
+    l.appendChild(d);
+    l.scrollTop = l.scrollHeight;
+  },
+
+  toggle(force) {
+    if (!isCreator()) return;
+    this.isOpen = typeof force === 'boolean' ? force : !this.isOpen;
+    $('devConsole').classList.toggle('hidden', !this.isOpen);
+    if (this.isOpen) {
+      $('devConsole').querySelector('.con-head span').textContent = '★ DEV MASTER CONSOLE [ROOT ACCESS] ★';
+      $('consoleInput').placeholder = 'give @a [item] | horror | bots_add | title';
+      setTimeout(() => $('consoleInput').focus(), 15);
+      AudioFX.drop();
+      this.log('Авторизован создатель: ' + Store.user.nick, 'ok');
+    }
+  },
+
+  exec(line) {
+    const raw = line.trim();
+    if (!raw) return;
+    this.log('> ' + raw, 'cmd');
+    const [c0, p1, ...rest] = raw.split(/\s+/);
+    const cmd = c0.toLowerCase();
+
+    // 1. Команда GIVE: give (@a / @me / ник) [название]
+    if (cmd === 'give') {
+      const target = (p1 || '').toLowerCase();
+      const itemId = (rest[0] || '').toLowerCase();
+
+      let itemKind = null;
+      if (WEAPONS[itemId]) itemKind = 'weapon';
+      else if (SKINS.some(s => s.id === itemId)) itemKind = 'skin';
+      else if (CASES[itemId]) itemKind = 'case';
+
+      if (!itemKind) {
+        this.log(`Неизвестный предмет: "${itemId}".`, 'err');
+        this.log('Доступно: minigun, crossbow, silencer, melon_spit, ricochet, case_freezer, golden_rind...', 'info');
+        return;
+      }
+
+      // Выдача всем игрокам на сервере
+      if (target === '@a' || target === 'all') {
+        Store.addItem(itemKind, itemId);
+        UI.refreshHud();
+        if (UI.currentTab === 'inv') UI.renderBackpack();
+
+        Net.sendLobby({
+          type: 'dev_gift_all',
+          kind: itemKind,
+          id: itemId,
+          from: Store.user.nick
+        });
+
+        if (Engine.game) {
+          Net.broadcastEvent({
+            kind: 'title',
+            text: `🎁 РАЗДАЧА: ${itemId.toUpperCase()}!`,
+            dur: 3.5
+          });
+        }
+
+        toast(`Выдано ВСЕМ игрокам: ${itemId}!`, 'gold');
+        this.log(`Предмет [${itemId}] отправлен всем игрокам!`, 'ok');
+        return;
+      }
+
+      // Выдача себе
+      if (target === '@me' || target === Store.user.nick.toLowerCase()) {
+        const res = Store.addItem(itemKind, itemId);
+        if (res.full) this.log('Рюкзак полон (50/50)!', 'err');
+        else {
+          this.log(`Выдано себе в слот #${res.slot + 1}: ${itemId}`, 'ok');
+          UI.refreshHud();
+          if (UI.currentTab === 'inv') UI.renderBackpack();
+        }
+        return;
+      }
+
+      // Выдача конкретному нику
+      Net.sendLobby({
+        type: 'dev_gift_target',
+        to: target,
+        kind: itemKind,
+        id: itemId,
+        from: Store.user.nick
+      });
+      this.log(`Предмет [${itemId}] отправлен игроку ${target}!`, 'ok');
+      return;
+    }
+
+    // 2. Команда HORROR: включение/выключение мрака
+    if (cmd === 'horror') {
+      horrorMode = !horrorMode;
+      Net.sendLobby({ type: 'dev_horror_toggle', active: horrorMode });
+      if (Engine.game) {
+        Net.broadcastEvent({ kind: 'horror_state', active: horrorMode });
+        Engine.showTitle(horrorMode ? '☠ ВНИМАНИЕ: ХОРРОР РЕЖИМ ☠' : 'ХОРРОР РЕЖИМ ВЫКЛЮЧЕН', 3);
+      }
+      AudioFX.boom();
+      this.log('Хоррор-режим: ' + (horrorMode ? 'АКТИВИРОВАН' : 'ОТКЛЮЧЕН'), horrorMode ? 'warn' : 'ok');
+      return;
+    }
+
+    // Любые остальные команды выполняет штатная консоль
+    Console.exec(raw);
+  }
+};
