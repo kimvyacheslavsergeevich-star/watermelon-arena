@@ -229,7 +229,7 @@ const PlayerSys = {
     if (e.reloadTimer <= 0 && e.ammo[w.id] < w.mag) { e.reloadTimer = w.reload; e.charging = false; e.chargeCount = 0; e.burstLeft = 0; e.bowCharge = 0; e.spinTime = 0; }
   },
   tryDash(e, dx, dy) {
-    if (e.dashCd > 0) return false;
+    if (e.dashCd > 0 || e.slowed) return false;
     const w = WEAPONS[e.weapon], l = Math.hypot(dx, dy);
     e.dashDirX = l > 0.08 ? dx / l : Math.cos(e.angle); e.dashDirY = l > 0.08 ? dy / l : Math.sin(e.angle);
     e.dashTimer = 0.16; e.dashSpd = 700 * (w.dashDistMult || 1); e.dashCdMax = 2.2 * (w.dashCdMult || 1); e.dashCd = e.dashCdMax; return true;
