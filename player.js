@@ -1,9 +1,10 @@
 /* ==================== PLAYER.JS ====================
  * Хранит:
  *  - общие утилиты, константы редкости/рангов/оружия/скинов/кейсов
+ *  - MODE_META для новых режимов (koth, royale, juggernaut, ctf)
  *  - Settings (громкость, цвет/размер прицела, FPS, миникарта)
  *  - Store (аккаунты, 50-слотовый рюкзак TF2, WP, еженедельный дроп, кланы)
- *  - PlayerSys (создание сущностей, HP, рывок, перезарядка, управление и расчёт урона)
+ *  - PlayerSys (создание сущностей, HP, Джаггернаут, рывок, перезарядка, управление и расчёт урона)
  */
 'use strict';
 
@@ -83,9 +84,10 @@ const RANKS = [
   { name:'Элита',   min:2050, color:'#ef4444' }
 ];
 const MODE_META = {
-  competitive: { name:'Рейтинг 5v5', desc:'5v5 • Влияет на ELO', cls:'tag-comp',   badge:'ELO' },
-  casual:      { name:'Обычный 5v5', desc:'5v5 • Без рейтинга',  cls:'tag-casual', badge:'5v5' },
-  dm:          { name:'Deathmatch',  desc:'FFA • Каждый за себя', cls:'tag-dm',    badge:'FFA' }
+  koth:       { name:'Царь горы',         desc:'5v5 • Удерживай точку в центре',      cls:'tag-comp',   badge:'KOTH' },
+  royale:     { name:'Королевская битва', desc:'FFA • Ядовитая зона, 1 жизнь',        cls:'tag-dm',     badge:'КБ' },
+  juggernaut: { name:'Джаггернаут',       desc:'1 vs Все • Одолей супер-арбуз',       cls:'tag-casual', badge:'ДЖАГ' },
+  ctf:        { name:'Захват Корок',      desc:'5v5 • Режим дня: тащи корку на базу', cls:'tag-live',   badge:'CTF' }
 };
 
 const getSkin = id => SKINS.find(s => s.id === id) || SKINS[0];
@@ -218,10 +220,16 @@ const Store = {
 
 /* ==================== PLAYER GAMEPLAY LOGIC ==================== */
 const PlayerSys = {
-  syncMaxHp(ent) { const w = WEAPONS[ent.weapon]; ent.maxHp = Math.round(100 * (w?.maxHpMult || 1)); if (ent.hp > ent.maxHp) ent.hp = ent.maxHp; },
+  syncMaxHp(ent) {
+    if (ent.isJugg) { ent.maxHp = ent.juggMaxHp || 650; ent.radius = 31; return; }
+    const w = WEAPONS[ent.weapon];
+    ent.radius = 22;
+    ent.maxHp = Math.round(100 * (w?.maxHpMult || 1));
+    if (ent.hp > ent.maxHp) ent.hp = ent.maxHp;
+  },
   createEntity({ id, nick, code='', clanTag='', wp=false, isPlayer=false, isBot=true, isRemote=false, team='A', skinId, weapons=['pistol','shotgun'], spawn={x:400,y:400} }) {
     const ammo = {}; for (const w of Object.values(WEAPONS)) ammo[w.id] = w.mag;
-    const e = { id:id||'e_'+Math.random().toString(36).slice(2,9), nick, code, clanTag, wp, isPlayer, isBot, isRemote, team, skinId:skinId||SKINS[(Math.random()*SKINS.length)|0].id, x:spawn.x, y:spawn.y, vx:0, vy:0, angle:team==='B'?Math.PI:0, radius:22, hp:100, maxHp:100, shield:0, maxShield:100, alive:true, respawnTimer:0, weapons:[...weapons], weapon:weapons[0], ammo, fireCd:0, reloadTimer:0, dashCd:0, dashCdMax:2.2, dashTimer:0, dashDirX:0, dashDirY:0, dashSpd:700, charging:false, chargeCount:0, chargeTimer:0, burstLeft:0, bowCharge:0, spinTime:0, cloakTimer:0, cloakCd:0, ads:false, speedBuff:0, killBoost:0, slowed:false, onIce:false, kills:0, deaths:0, hitFlash:0, aiTimer:rand(.1,.6), aiAngle:0, aiStrafe:Math.random()>.5?1:-1 };
+    const e = { id:id||'e_'+Math.random().toString(36).slice(2,9), nick, code, clanTag, wp, isPlayer, isBot, isRemote, isJugg:false, juggMaxHp:0, team, skinId:skinId||SKINS[(Math.random()*SKINS.length)|0].id, x:spawn.x, y:spawn.y, vx:0, vy:0, angle:team==='B'?Math.PI:0, radius:22, hp:100, maxHp:100, shield:0, maxShield:100, alive:true, respawnTimer:0, weapons:[...weapons], weapon:weapons[0], ammo, fireCd:0, reloadTimer:0, dashCd:0, dashCdMax:2.2, dashTimer:0, dashDirX:0, dashDirY:0, dashSpd:700, charging:false, chargeCount:0, chargeTimer:0, burstLeft:0, bowCharge:0, spinTime:0, cloakTimer:0, cloakCd:0, _prevRmb:false, ads:false, speedBuff:0, killBoost:0, slowed:false, onIce:false, kills:0, deaths:0, hitFlash:0, aiTimer:rand(.1,.6), aiAngle:0, aiStrafe:Math.random()>.5?1:-1 };
     this.syncMaxHp(e); e.hp = e.maxHp; return e;
   },
   startReload(e) {
@@ -238,13 +246,14 @@ const PlayerSys = {
     const vw = WEAPONS[victim.weapon], aw = attacker ? WEAPONS[attacker.weapon] : null;
     let dmg = baseDmg, tag = '', color = '';
     if (vw?.vulnMult) dmg *= vw.vulnMult;
+    if (attacker?.isJugg) dmg *= 1.25;
     if (victim.slowed) dmg *= 0.95; // +5% сопротивления урону в луже жвачки
     if (aw?.cloak && shotAngle !== null) {
       const fromAng = shotAngle + Math.PI, diff = angleDiff(fromAng, victim.angle);
       if (diff < Math.PI * 0.45) { dmg *= aw.frontMult; tag = 'В ЛИЦО -25%'; color = '#94a3b8'; }
       else if (diff > Math.PI * 0.55) {
-        dmg = Math.max(dmg, victim.hp + victim.shield); // Ваншот в спину (снимает HP и щит)
-        tag = 'В СПИНУ!';
+        if (victim.isJugg) { dmg = Math.max(dmg, 200); tag = 'В СПИНУ! 200'; }
+        else { dmg = Math.max(dmg, victim.hp + victim.shield); tag = 'В СПИНУ!'; }
         color = '#facc15';
       }
     }
