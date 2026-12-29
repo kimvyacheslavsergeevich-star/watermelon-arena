@@ -1106,7 +1106,7 @@ reqDash(){
     const spread=isAds?w.spread*.25:w.spread,mx=ent.x+Math.cos(ent.angle)*28,my=ent.y+Math.sin(ent.angle)*28;
     for(let i=0;i<w.pellets;i++){
       const a=ent.angle+(Math.random()-.5)*spread;
-      this.game.bullets.push({x:mx,y:my,vx:Math.cos(a)*w.speed,vy:Math.sin(a)*w.speed,dmg:baseDmg,owner:ent,wName:w.name,color:w.color,r:w.r,life:w.slot==='shotgun'?(w.boomerang?1.55:.56):w.bounces?1.75:1.25,age:0,distanceScale:!!w.distanceScale,boomerang:!!w.boomerang,returnAt:.26,returning:false,bouncesLeft:w.bounces||0,spitGum:!!w.spitGum,hitsOut:[],hitsBack:[]});
+      this.game.bullets.push({x:mx,y:my,vx:Math.cos(a)*w.speed,vy:Math.sin(a)*w.speed,dmg:baseDmg,owner:ent,wName:w.name,color:w.color,r:w.r,life:w.slot==='shotgun'?(w.boomerang?1.85:.56):w.bounces?1.75:1.25,age:0,distanceScale:!!w.distanceScale,boomerang:!!w.boomerang,returnAt:w.returnAt||.26,returning:false,bouncesLeft:w.bounces||0,bounceDmgMult:w.bounceDmgMult||0,spitGum:!!w.spitGum,hitsOut:[],hitsBack:[]});
     }
     if(ent.isPlayer){this.crossSpread=Math.min(14,this.crossSpread+(w.slot==='shotgun'?7:4));if(w.slot==='shotgun')this.game.shake=Math.max(this.game.shake,3);AudioFX.shoot(w.id);}
     else if(this.game.me&&Math.hypot(ent.x-this.game.me.x,ent.y-this.game.me.y)<520)AudioFX.shoot(w.id);
@@ -1198,7 +1198,7 @@ reqDash(){
         me.vx=(me.vx||0)*fr;me.vy=(me.vy||0)*fr;
         if(me.dashTimer>0){me.x+=me.dashDirX*me.dashSpd*dt;me.y+=me.dashDirY*me.dashSpd*dt;}
         else{
-          let spd=250*(g.speedMult||1)*(curW?.moveMult||1)*(me.speedBuff>0?1.38:1)*(me.killBoost>0?1.05:1)*(me.cloakTimer>0?1.05:1)*(me.slowed?.58:1)*(me.ads?.68:1);
+          let spd=250*(g.speedMult||1)*(curW?.moveMult||1)*(me.speedBuff>0?1.38:1)*(me.killBoost>0?1.10:1)*(me.cloakTimer>0?1.05:1)*(me.slowed?.58:1)*(me.ads?.68:1);
           if(curW?.spinUp&&me.spinTime>.1)spd*=.88;
           const l=Math.hypot(mv.x,mv.y),mx=l>1?mv.x/l:mv.x,my=l>1?mv.y/l:mv.y;
           if(me.onIce){me.vx+=mx*spd*3.8*dt;me.vy+=my*spd*3.8*dt;me.x+=me.vx*dt;me.y+=me.vy*dt;}
@@ -1364,9 +1364,14 @@ reqDash(){
       if(!dead){
         const nx=b.x+b.vx*dt,ny=b.y+b.vy*dt,wallX=nx<16||nx>g.worldW-16||this.hitsAny(nx,b.y,b.r),wallY=ny<16||ny>g.worldH-16||this.hitsAny(b.x,ny,b.r);
         if(wallX||wallY){
-          if(b.bouncesLeft>0){b.bouncesLeft--;if(wallX)b.vx=-b.vx;if(wallY)b.vy=-b.vy;this.spawnParticles(b.x,b.y,'#e879f9',4,140);}
+          if(b.bouncesLeft>0){
+            b.bouncesLeft--;
+            if(wallX)b.vx=-b.vx;if(wallY)b.vy=-b.vy;
+            if(b.bounceDmgMult){b.dmg*=b.bounceDmgMult;b.color='#facc15';b.r=Math.min(7,b.r+.4);}
+            this.spawnParticles(b.x,b.y,'#e879f9',4,140);
+          }
           else if(b.boomerang&&!b.returning){b.returning=true;this.spawnParticles(b.x,b.y,'#22d3ee',2,100);}
-          else{if(b.spitGum&&g.puddles.length<20)g.puddles.push({x:b.x,y:b.y,r:48,life:6,ownerTeam:b.owner?.team});this.spawnParticles(b.x,b.y,b.color,3,110);dead=true;}
+          else{if(b.spitGum&&g.puddles.length<10)g.puddles.push({x:b.x,y:b.y,r:48,life:3,ownerTeam:b.owner?.team});this.spawnParticles(b.x,b.y,b.color,3,110);dead=true;}
         }else{b.x=nx;b.y=ny;}
       }
       if(!dead){
@@ -1374,10 +1379,10 @@ reqDash(){
           if(!e.alive||e.id===b.owner?.id||(b.owner&&this.sameTeam(b.owner,e)))continue;
           const ha=b.returning?b.hitsBack:b.hitsOut;if(ha.includes(e.id))continue;
           const cr=e.radius+b.r;
-          if((b.x-e.x)**2+(b.y-e.y)**2<cr*cr){let dmg=b.dmg;if(b.distanceScale)dmg*=1+clamp(b.age*2.1,0,1.9);this.damage(e,dmg,b.owner,false,b.wName,Math.atan2(b.vy,b.vx));if(b.spitGum&&g.puddles.length<20)g.puddles.push({x:e.x,y:e.y,r:48,life:6,ownerTeam:b.owner?.team});ha.push(e.id);if(!b.boomerang){dead=true;break;}}
+          if((b.x-e.x)**2+(b.y-e.y)**2<cr*cr){let dmg=b.dmg;if(b.distanceScale)dmg*=1+clamp(b.age*2.1,0,1.9);this.damage(e,dmg,b.owner,false,b.wName,Math.atan2(b.vy,b.vx));if(b.spitGum&&g.puddles.length<10)g.puddles.push({x:e.x,y:e.y,r:48,life:3,ownerTeam:b.owner?.team});ha.push(e.id);if(!b.boomerang){dead=true;break;}}
         }
       }
-      if(dead){if(b.spitGum&&b.life<=0&&g.puddles.length<20)g.puddles.push({x:b.x,y:b.y,r:46,life:5.5,ownerTeam:b.owner?.team});swapPop(bs,i);}
+      if(dead){swapPop(bs,i);}
     }
 
     for(let i=g.bombs.length-1;i>=0;i--){const bm=g.bombs[i];if((bm.timer-=dt)<=0){this.explode(bm.x,bm.y,bm.r,145,null,true);swapPop(g.bombs,i);}}
@@ -1571,7 +1576,7 @@ updateBot(bot,dt,speed){
     this.setC('hp',Math.ceil(me.hp),v=>{$('hudHp').textContent=v;$('hudHpFill').style.width=`${clamp(v/me.maxHp*100,0,100)}%`;});
     this.setC('sh',Math.ceil(me.shield),v=>{$('hudSh').textContent=v;});
     const w=WEAPONS[me.weapon];
-    if(w.cloak){this.setC('ab','ИНВИЗ',v=>{$('hudAbilLbl').textContent=v;});this.setC('dt',me.cloakTimer>0?`АКТИВ. ${me.cloakTimer.toFixed(1)}с`:me.cloakCd<=0?'ГОТОВ':`${me.cloakCd.toFixed(1)}с`,v=>{$('hudDashTxt').textContent=v;});this.setC('dp',Math.round(clamp(1-me.cloakCd/9,0,1)*100),v=>{$('hudDashFill').style.width=`${v}%`;});}
+    if(w.cloak){this.setC('ab','ИНВИЗ',v=>{$('hudAbilLbl').textContent=v;});this.setC('dt',me.cloakTimer>0?`АКТИВ. ${me.cloakTimer.toFixed(1)}с`:me.cloakCd<=0?'ГОТОВ':`${me.cloakCd.toFixed(1)}с`,v=>{$('hudDashTxt').textContent=v;});this.setC('dp',Math.round(clamp(1-me.cloakCd/(w.cloakCdMax||12),0,1)*100),v=>{$('hudDashFill').style.width=`${v}%`;});}
     else{this.setC('ab','РЫВОК',v=>{$('hudAbilLbl').textContent=v;});this.setC('dt',me.slowed?'БЛОК.':me.dashCd<=0?'ГОТОВ':`${me.dashCd.toFixed(1)}с`,v=>{$('hudDashTxt').textContent=v;});this.setC('dp',me.slowed?0:Math.round(clamp(1-me.dashCd/(me.dashCdMax||2.2),0,1)*100),v=>{$('hudDashFill').style.width=`${v}%`;});}
     this.setC('am',me.reloadTimer>0?`ПЕРЕЗАР. ${me.reloadTimer.toFixed(1)}с`:`${me.ammo[w.id]??w.mag} / ${w.mag}`,v=>{$('hudAmmo').textContent=v;});
     const chgPct=w.bowCharge?me.bowCharge*100:w.spinUp?me.spinTime*100:w.chargeMode?((me.charging?me.chargeCount:me.burstLeft)/w.mag)*100:0;
@@ -1579,7 +1584,7 @@ updateBot(bot,dt,speed){
     this.setC('ch',g.cheats,v=>{$('hudCheat').classList.toggle('hidden',!v);});
     const gumBoost=!!(w.spitGum&&g.entities.some(o=>o.alive&&o.id!==me.id&&!this.sameTeam(me,o)&&o.slowed));
     this.setC('bf',`${me.slowed?1:0}|${me.cloakTimer>0?1:0}|${me.killBoost>0?1:0}|${gumBoost?1:0}|${me.onIce?1:0}`,()=>{
-      const b=[];if(me.slowed)b.push('<span class="btag" style="background:#f43f5e;color:#fff;">ЖВАЧКА</span>');if(gumBoost)b.push('<span class="btag" style="background:#4ade80;color:#052e16;">ТЕМП +5%</span>');if(me.cloakTimer>0)b.push('<span class="btag" style="background:#64748b;color:#fff;">НЕВИДИМОСТЬ</span>');if(me.killBoost>0)b.push('<span class="btag">+5% СКОР.</span>');if(me.onIce)b.push('<span class="btag" style="background:#7dd3fc;color:#090d14;">ЛЁД</span>');$('hudBuffs').innerHTML=b.join('');
+      const b=[];if(me.slowed)b.push('<span class="btag" style="background:#f43f5e;color:#fff;">ЖВАЧКА</span>');if(gumBoost)b.push('<span class="btag" style="background:#4ade80;color:#052e16;">ТЕМП +5%</span>');if(me.cloakTimer>0)b.push('<span class="btag" style="background:#64748b;color:#fff;">НЕВИДИМОСТЬ</span>');if(me.killBoost>0)b.push('<span class="btag">+10% СКОР.</span>');if(me.onIce)b.push('<span class="btag" style="background:#7dd3fc;color:#090d14;">ЛЁД</span>');$('hudBuffs').innerHTML=b.join('');
     });
   },
   renderScoreboard(){
