@@ -1,10 +1,10 @@
 /* ==================== PLAYER.JS ====================
  * Хранит:
- *  - общие утилиты, константы редкости/рангов/оружия/кружек/скинов/кейсов
- *  - MODE_META для новых режимов (koth, royale, juggernaut, ctf)
+ *  - общие утилиты, константы редкости/рангов/оружия/кружек/насмешек/скинов/кейсов
+ *  - MODE_META для режимов (koth, royale, juggernaut, ctf)
  *  - Settings (громкость, цвет/размер прицела, FPS, миникарта)
  *  - Store (аккаунты, 50-слотовый рюкзак TF2, WP, еженедельный дроп, кланы)
- *  - PlayerSys (создание сущностей, HP, Джаггернаут, кружки, рывок, перезарядка, управление и расчёт урона)
+ *  - PlayerSys (создание сущностей, HP, Джаггернаут, кружки, насмешки, рывок, перезарядка, управление и расчёт урона)
  */
 'use strict';
 
@@ -64,13 +64,6 @@ const SKINS = [
   { id:'wmtv_neon',     name:'WMTV Киберспорт',     short:'С', rarity:'covert',     rind:'#1e1b4b', stripe:'#6366f1', flesh:'#22d3ee' }
 ];
 
-const CASES = {
-  case_freezer:   { id:'case_freezer',   name:'Кейс «Морозилка»',     short:'К', rarity:'restricted', color:'#38bdf8', pool:[['skin','frost_ice'],['skin','bright_white'],['weapon','crossbow'],['weapon','silencer'],['skin','bluish_blue']] },
-  case_wmtv:      { id:'case_wmtv',      name:'Кейс «WMTV»',          short:'К', rarity:'classified', color:'#a855f7', pool:[['skin','wmtv_neon'],['skin','aurora_purple'],['weapon','ricochet'],['weapon','paradox_shotgun'],['weapon','minigun']] },
-  case_tasty:     { id:'case_tasty',     name:'Кейс «Вкусный Арбуз»', short:'К', rarity:'milspec',    color:'#4ade80', pool:[['weapon','melon_spit'],['skin','orange'],['weapon','panic_attack'],['weapon','rapid_shotgun'],['skin','blood_red']] },
-  case_waterpark: { id:'case_waterpark', name:'Кейс «Аквапарк»',      short:'К', rarity:'restricted', color:'#22d3ee', pool:[['skin','aqua_splash'],['weapon','quick_pistol'],['weapon','sniper_pistol'],['skin','bluish_blue'],['skin','dark_black']] }
-};
-
 const MUGS = {
   milk: {
     id:'milk', name:'Молоко', short:'К', rarity:'milspec', starter:true, color:'#f8fafc', cd:20,
@@ -89,8 +82,70 @@ const MUGS = {
   }
 };
 
+const TAUNTS = {
+  evil_laugh: {
+    id:'evil_laugh', name:'Злобный смешок', short:'Н', rarity:'restricted', color:'#f87171',
+    dur:2.6, loop:false, move:false,
+    desc:'Указывает вперёд и заливается злобным хохотом.',
+    specs:[['Тип','Обычная (2.6с)','neu'],['Движение','Нет','neg'],['Источник','Пушки и Кружки #1','pos']]
+  },
+  l_loser: {
+    id:'l_loser', name:'Л-узер', short:'Н', rarity:'restricted', color:'#a855f7',
+    dur:2.8, loop:false, move:false,
+    desc:'Легендарный жест буквой L над головой.',
+    specs:[['Тип','Обычная (2.8с)','neu'],['Движение','Нет','neg'],['Источник','Пушки и Кружки #2','pos']]
+  },
+  sane_refusal: {
+    id:'sane_refusal', name:'Здравый Отказ', short:'Н', rarity:'milspec', color:'#94a3b8',
+    dur:2.4, loop:false, move:false,
+    desc:'Уверенно качает головой и показывает «нет».',
+    specs:[['Тип','Обычная (2.4с)','neu'],['Движение','Нет','neg'],['Источник','Кейс «Насмешки»','pos']]
+  },
+  sad_melon: {
+    id:'sad_melon', name:'Печальный Арбуз', short:'Н', rarity:'milspec', color:'#38bdf8',
+    dur:3.0, loop:false, move:false,
+    desc:'Тяжело вздыхает под маленькой дождевой тучкой.',
+    specs:[['Тип','Обычная (3.0с)','neu'],['Движение','Нет','neg'],['Источник','Кейс «Насмешки»','pos']]
+  },
+  crit_cringe: {
+    id:'crit_cringe', name:'Критический Кринж', short:'Н', rarity:'classified', color:'#facc15',
+    dur:2.6, loop:false, move:false,
+    desc:'Неловкий фейспалм критического уровня!',
+    specs:[['Тип','Обычная (2.6с)','neu'],['Движение','Нет','neg'],['Источник','Кейс «Насмешки»','pos']]
+  },
+  aerobics: {
+    id:'aerobics', name:'Аеробика', short:'Н', rarity:'classified', color:'#4ade80',
+    dur:0, loop:true, move:false,
+    desc:'Бесконечная разминка. Нажми G или Пробел, чтобы остановиться.',
+    specs:[['Тип','Бесконечная','pos'],['Движение','Нет','neg'],['Источник','Кейс «Насмешки»','pos']]
+  },
+  squat_dance: {
+    id:'squat_dance', name:'Вприсядку', short:'Н', rarity:'covert', color:'#fb923c',
+    dur:0, loop:true, move:true, moveMult:0.55,
+    desc:'Задорный танец вприсядку! Можно медленно ходить.',
+    specs:[['Тип','Бесконечная','pos'],['Движение','Да (55%)','pos'],['Источник','Кейс «Насмешки»','pos']]
+  },
+  conga: {
+    id:'conga', name:'Конга', short:'Н', rarity:'covert', color:'#22d3ee',
+    dur:0, loop:true, move:true, moveMult:0.55,
+    desc:'Ритмичная конга с конфетти и нотами! Можно двигаться.',
+    specs:[['Тип','Бесконечная','pos'],['Движение','Да (55%)','pos'],['Источник','Кейс «Насмешки»','pos']]
+  }
+};
+
+const CASES = {
+  case_freezer:     { id:'case_freezer',     name:'Кейс «Морозилка»',         short:'К', rarity:'restricted', color:'#38bdf8', pool:[['skin','frost_ice'],['skin','bright_white'],['weapon','crossbow'],['weapon','silencer'],['skin','bluish_blue']] },
+  case_wmtv:        { id:'case_wmtv',        name:'Кейс «WMTV»',              short:'К', rarity:'classified', color:'#a855f7', pool:[['skin','wmtv_neon'],['skin','aurora_purple'],['weapon','ricochet'],['weapon','paradox_shotgun'],['weapon','minigun']] },
+  case_tasty:       { id:'case_tasty',       name:'Кейс «Вкусный Арбуз»',     short:'К', rarity:'milspec',    color:'#4ade80', pool:[['weapon','melon_spit'],['skin','orange'],['weapon','panic_attack'],['weapon','rapid_shotgun'],['skin','blood_red']] },
+  case_waterpark:   { id:'case_waterpark',   name:'Кейс «Аквапарк»',          short:'К', rarity:'restricted', color:'#22d3ee', pool:[['skin','aqua_splash'],['weapon','quick_pistol'],['weapon','sniper_pistol'],['skin','bluish_blue'],['skin','dark_black']] },
+  case_guns_mugs_1: { id:'case_guns_mugs_1', name:'Кейс «Пушки и Кружки #1»', short:'К', rarity:'restricted', color:'#f97316', pool:[['taunt','evil_laugh'],['weapon','quick_pistol'],['weapon','melon_spit'],['mug','lemonade'],['weapon','rapid_shotgun']] },
+  case_guns_mugs_2: { id:'case_guns_mugs_2', name:'Кейс «Пушки и Кружки #2»', short:'К', rarity:'classified', color:'#ec4899', pool:[['taunt','l_loser'],['weapon','sniper_pistol'],['weapon','crossbow'],['mug','caramel_melon'],['weapon','ricochet']] },
+  case_taunts:      { id:'case_taunts',      name:'Кейс «Насмешки»',          short:'К', rarity:'classified', color:'#facc15', pool:[['taunt','sane_refusal'],['taunt','sad_melon'],['taunt','crit_cringe'],['taunt','aerobics'],['taunt','squat_dance'],['taunt','conga']] }
+};
+
 const CASE_IDS = Object.keys(CASES);
 const MUG_IDS = Object.keys(MUGS);
+const TAUNT_IDS = Object.keys(TAUNTS);
 const DROP_MUGS = MUG_IDS.filter(id => !MUGS[id].starter);
 const DROP_WEAPONS = Object.keys(WEAPONS).filter(id => !WEAPONS[id].starter);
 const DROP_SKINS = SKINS.filter(s => !s.starter && !s.wpExclusive).map(s => s.id);
@@ -113,7 +168,13 @@ const MODE_META = {
 
 const getSkin = id => SKINS.find(s => s.id === id) || SKINS[0];
 const getMug = id => MUGS[id] || MUGS.milk;
-const getItemMeta = it => !it ? null : it.kind === 'weapon' ? WEAPONS[it.id] : it.kind === 'mug' ? MUGS[it.id] : it.kind === 'case' ? CASES[it.id] : getSkin(it.id);
+const getTaunt = id => TAUNTS[id] || null;
+const getItemMeta = it => !it ? null
+  : it.kind === 'weapon' ? WEAPONS[it.id]
+  : it.kind === 'mug' ? MUGS[it.id]
+  : it.kind === 'taunt' ? TAUNTS[it.id]
+  : it.kind === 'case' ? CASES[it.id]
+  : getSkin(it.id);
 const getRank = elo => { let r = RANKS[0]; for (const k of RANKS) if (elo >= k.min) r = k; return r; };
 const getNextRank = elo => { for (const k of RANKS) if (elo < k.min) return k; return null; };
 const isWpActive = u => !!(u && u.wpUntil > Date.now());
@@ -156,7 +217,7 @@ const Store = {
     bp[1] = { uid:sU, kind:'weapon', id:'shotgun' };
     bp[2] = { uid:skU, kind:'skin', id:'rind' };
     bp[3] = { uid:mU, kind:'mug', id:'milk' };
-    return { nick, passHash:this.hash(pass), code:'#'+Math.floor(1000+Math.random()*9000), bio:'', clanId:null, elo:1000, slices:0, wpUntil:0, usedCodes:[], creatorCode:'', backpackMax:BACKPACK_SLOTS, backpack:bp, equipped:{pistol:pU,shotgun:sU,skin:skU,mug:mU}, friends:[], pendingIn:[], pendingOut:[], weekly:this.makeWeekly(), dropSecLeft:1200, unseenDrops:0, stats:{kills:0,deaths:0,wins:0,losses:0,matches:0}, history:[] };
+    return { nick, passHash:this.hash(pass), code:'#'+Math.floor(1000+Math.random()*9000), bio:'', clanId:null, elo:1000, slices:0, wpUntil:0, usedCodes:[], creatorCode:'', backpackMax:BACKPACK_SLOTS, backpack:bp, equipped:{pistol:pU,shotgun:sU,skin:skU,mug:mU,taunt:null}, friends:[], pendingIn:[], pendingOut:[], weekly:this.makeWeekly(), dropSecLeft:1200, unseenDrops:0, stats:{kills:0,deaths:0,wins:0,losses:0,matches:0}, history:[] };
   },
   ensureShape(u) {
     u.code ||= '#' + Math.floor(1000 + Math.random() * 9000);
@@ -169,7 +230,7 @@ const Store = {
     if (typeof u.dropSecLeft !== 'number' || isNaN(u.dropSecLeft)) u.dropSecLeft = rollDropSec(u);
     if (!Array.isArray(u.backpack)) {
       const bp = this.emptyBP(); let idx = 0;
-      const eq = { pistol:null, shotgun:null, skin:null, mug:null };
+      const eq = { pistol:null, shotgun:null, skin:null, mug:null, taunt:null };
       for (const [wid, qty] of Object.entries(u.inv?.weapons || { pistol:1, shotgun:1 })) {
         if (!WEAPONS[wid]) continue;
         for (let i = 0; i < qty && idx < BACKPACK_SLOTS; i++) { const id = uid(); bp[idx++] = { uid:id, kind:'weapon', id:wid }; if ((u.loadout||{})[WEAPONS[wid].slot] === wid && !eq[WEAPONS[wid].slot]) eq[WEAPONS[wid].slot] = id; }
@@ -181,7 +242,9 @@ const Store = {
       u.backpack = bp; u.equipped = eq;
     }
     while (u.backpack.length < BACKPACK_SLOTS) u.backpack.push(null);
-    u.backpack = u.backpack.slice(0, BACKPACK_SLOTS); u.equipped ||= { pistol:null, shotgun:null, skin:null, mug:null };
+    u.backpack = u.backpack.slice(0, BACKPACK_SLOTS);
+    u.equipped ||= { pistol:null, shotgun:null, skin:null, mug:null, taunt:null };
+    if (u.equipped.taunt && !u.backpack.some(it => it && it.uid === u.equipped.taunt && it.kind === 'taunt')) u.equipped.taunt = null;
     const ens = (kind, fb, k) => {
       if (u.equipped[k] && u.backpack.some(it => it && it.uid === u.equipped[k])) return;
       const ex = u.backpack.find(it => it && it.kind === kind && (kind === 'skin' || kind === 'mug' || WEAPONS[it.id]?.slot === k));
@@ -193,16 +256,17 @@ const Store = {
   },
   getClanTag(u = this.user) { return u?.clanId ? (this.clans()[u.clanId]?.tag || '') : ''; },
   getEquippedIds(u = this.user) {
-    if (!u) return { pistol:'pistol', shotgun:'shotgun', skin:'rind', mug:'milk' };
+    if (!u) return { pistol:'pistol', shotgun:'shotgun', skin:'rind', mug:'milk', taunt:null };
     const f = k => u.backpack.find(it => it && it.uid === u.equipped[k]);
-    return { pistol:f('pistol')?.id||'pistol', shotgun:f('shotgun')?.id||'shotgun', skin:f('skin')?.id||'rind', mug:f('mug')?.id||'milk' };
+    return { pistol:f('pistol')?.id||'pistol', shotgun:f('shotgun')?.id||'shotgun', skin:f('skin')?.id||'rind', mug:f('mug')?.id||'milk', taunt:f('taunt')?.id||null };
   },
-  isEquippedUid(id, u = this.user) { return !!(u && (u.equipped.pistol===id || u.equipped.shotgun===id || u.equipped.skin===id || u.equipped.mug===id)); },
+  isEquippedUid(id, u = this.user) { return !!(u && (u.equipped.pistol===id || u.equipped.shotgun===id || u.equipped.skin===id || u.equipped.mug===id || u.equipped.taunt===id)); },
   equipByUid(id) {
     const u = this.user, it = u.backpack.find(x => x && x.uid === id);
     if (!it || it.kind === 'case') return false;
     if (it.kind === 'weapon') u.equipped[WEAPONS[it.id].slot] = it.uid;
     else if (it.kind === 'mug') u.equipped.mug = it.uid;
+    else if (it.kind === 'taunt') u.equipped.taunt = it.uid;
     else u.equipped.skin = it.uid;
     this.persist(); return true;
   },
@@ -227,6 +291,7 @@ const Store = {
     if (forcedId) {
       if (WEAPONS[forcedId]) pick = { kind:'weapon', id:forcedId };
       else if (MUGS[forcedId]) pick = { kind:'mug', id:forcedId };
+      else if (TAUNTS[forcedId]) pick = { kind:'taunt', id:forcedId };
       else if (CASES[forcedId]) pick = { kind:'case', id:forcedId };
       else if (SKINS.some(s => s.id === forcedId)) pick = { kind:'skin', id:forcedId };
     }
@@ -258,9 +323,9 @@ const PlayerSys = {
     ent.maxHp = Math.round(100 * (w?.maxHpMult || 1));
     if (ent.hp > ent.maxHp) ent.hp = ent.maxHp;
   },
-  createEntity({ id, nick, code='', clanTag='', wp=false, isPlayer=false, isBot=true, isRemote=false, team='A', skinId, mugId='milk', weapons=['pistol','shotgun'], spawn={x:400,y:400} }) {
+  createEntity({ id, nick, code='', clanTag='', wp=false, isPlayer=false, isBot=true, isRemote=false, team='A', skinId, mugId='milk', tauntId=null, weapons=['pistol','shotgun'], spawn={x:400,y:400} }) {
     const ammo = {}; for (const w of Object.values(WEAPONS)) ammo[w.id] = w.mag;
-    const e = { id:id||'e_'+Math.random().toString(36).slice(2,9), nick, code, clanTag, wp, isPlayer, isBot, isRemote, isJugg:false, juggMaxHp:0, team, skinId:skinId||SKINS[(Math.random()*SKINS.length)|0].id, mugId:mugId||'milk', mugCd:0, mugCdMax:20, milkHp:0, milkTick:0, lemBuff:0, lemDebuff:0, carBuff:null, carBuffT:0, carDebuff:null, carDebuffT:0, carPendingDeb:false, x:spawn.x, y:spawn.y, vx:0, vy:0, angle:team==='B'?Math.PI:0, radius:22, hp:100, maxHp:100, shield:0, maxShield:100, alive:true, respawnTimer:0, weapons:[...weapons], weapon:weapons[0], ammo, fireCd:0, reloadTimer:0, dashCd:0, dashCdMax:2.2, dashTimer:0, dashDirX:0, dashDirY:0, dashSpd:700, charging:false, chargeCount:0, chargeTimer:0, burstLeft:0, bowCharge:0, spinTime:0, cloakTimer:0, cloakCd:0, _prevRmb:false, ads:false, speedBuff:0, killBoost:0, slowed:false, onIce:false, kills:0, deaths:0, hitFlash:0, aiTimer:rand(.1,.6), aiAngle:0, aiStrafe:Math.random()>.5?1:-1 };
+    const e = { id:id||'e_'+Math.random().toString(36).slice(2,9), nick, code, clanTag, wp, isPlayer, isBot, isRemote, isJugg:false, juggMaxHp:0, team, skinId:skinId||SKINS[(Math.random()*SKINS.length)|0].id, mugId:mugId||'milk', mugCd:0, mugCdMax:20, milkHp:0, milkTick:0, lemBuff:0, lemDebuff:0, carBuff:null, carBuffT:0, carDebuff:null, carDebuffT:0, carPendingDeb:false, tauntId:tauntId||null, tauntActive:null, tauntTimer:0, tauntTime:0, x:spawn.x, y:spawn.y, vx:0, vy:0, angle:team==='B'?Math.PI:0, radius:22, hp:100, maxHp:100, shield:0, maxShield:100, alive:true, respawnTimer:0, weapons:[...weapons], weapon:weapons[0], ammo, fireCd:0, reloadTimer:0, dashCd:0, dashCdMax:2.2, dashTimer:0, dashDirX:0, dashDirY:0, dashSpd:700, charging:false, chargeCount:0, chargeTimer:0, burstLeft:0, bowCharge:0, spinTime:0, cloakTimer:0, cloakCd:0, _prevRmb:false, ads:false, speedBuff:0, killBoost:0, slowed:false, onIce:false, kills:0, deaths:0, hitFlash:0, aiTimer:rand(.1,.6), aiAngle:0, aiStrafe:Math.random()>.5?1:-1 };
     this.syncMaxHp(e); e.hp = e.maxHp; return e;
   },
   startReload(e) {
@@ -295,6 +360,19 @@ const PlayerSys = {
     return { dmg, tag, color };
   },
   stepControls(e, ix, iy, holdFire, wantRmb, dt, baseSpd, cheats, cb) {
+    if (e.tauntActive) {
+      const tm = getTaunt(e.tauntActive);
+      e.ads = false; e.charging = false; e.bowCharge = 0; e.spinTime = 0;
+      if (tm?.move) {
+        const l = Math.hypot(ix, iy);
+        if (l > 1) { ix /= l; iy /= l; }
+        const spd = baseSpd * (tm.moveMult || 0.55) * (e.slowed ? 0.58 : 1);
+        e.x += (ix * spd + e.vx) * dt; e.y += (iy * spd + e.vy) * dt;
+      } else {
+        e.x += e.vx * dt; e.y += e.vy * dt;
+      }
+      return;
+    }
     const w = WEAPONS[e.weapon], l = Math.hypot(ix, iy);
     if (l > 1) { ix /= l; iy /= l; }
     if (w.moveMult) baseSpd *= w.moveMult;
