@@ -238,10 +238,15 @@ const PlayerSys = {
     const vw = WEAPONS[victim.weapon], aw = attacker ? WEAPONS[attacker.weapon] : null;
     let dmg = baseDmg, tag = '', color = '';
     if (vw?.vulnMult) dmg *= vw.vulnMult;
+    if (victim.slowed) dmg *= 0.95; // +5% сопротивления урону в луже жвачки
     if (aw?.cloak && shotAngle !== null) {
       const fromAng = shotAngle + Math.PI, diff = angleDiff(fromAng, victim.angle);
-      if (diff < Math.PI * 0.45) { dmg *= aw.frontMult; tag = 'В ЛИЦО -30%'; color = '#94a3b8'; }
-      else if (diff > Math.PI * 0.55) { dmg *= aw.backMult; tag = 'В СПИНУ +10%'; color = '#facc15'; }
+      if (diff < Math.PI * 0.45) { dmg *= aw.frontMult; tag = 'В ЛИЦО -25%'; color = '#94a3b8'; }
+      else if (diff > Math.PI * 0.55) {
+        dmg = Math.max(dmg, victim.hp + victim.shield); // Ваншот в спину (снимает HP и щит)
+        tag = 'В СПИНУ!';
+        color = '#facc15';
+      }
     }
     return { dmg, tag, color };
   },
@@ -249,14 +254,25 @@ const PlayerSys = {
     const w = WEAPONS[e.weapon], l = Math.hypot(ix, iy);
     if (l > 1) { ix /= l; iy /= l; }
     if (w.moveMult) baseSpd *= w.moveMult;
-    if (e.killBoost > 0) baseSpd *= 1.05;
+    if (e.killBoost > 0) baseSpd *= 1.10;
     if (e.cloakTimer > 0) baseSpd *= 1.05;
     if (e.slowed) baseSpd *= 0.58;
     if (w.spinUp && e.spinTime > 0.1) baseSpd *= 0.88;
     if (e.dashTimer > 0) { e.x += e.dashDirX * e.dashSpd * dt; e.y += e.dashDirY * e.dashSpd * dt; }
     else if (e.onIce) { e.vx += ix * baseSpd * 3.8 * dt; e.vy += iy * baseSpd * 3.8 * dt; e.x += e.vx * dt; e.y += e.vy * dt; }
     else { e.x += (ix * baseSpd + e.vx) * dt; e.y += (iy * baseSpd + e.vy) * dt; }
-    if (w.cloak && wantRmb && e.cloakTimer <= 0 && e.cloakCd <= 0) { e.cloakTimer = 3; e.cloakCd = 9; cb.onCloak?.(e); }
+    const rmbJustPressed = wantRmb && !e._prevRmb;
+    e._prevRmb = wantRmb;
+    if (w.cloak && rmbJustPressed) {
+      if (e.cloakTimer > 0) {
+        e.cloakTimer = 0; // Выход из невидимости по желанию
+        cb.onCloak?.(e);
+      } else if (e.cloakCd <= 0) {
+        e.cloakTimer = 3;
+        e.cloakCd = w.cloakCdMax || 12;
+        cb.onCloak?.(e);
+      }
+    }
     e.ads = !!(w.hasAds && wantRmb);
     if (e.cloakTimer > 0) { e.charging = false; e.bowCharge = 0; e.spinTime = 0; return; }
     const inf = e.isPlayer && cheats;
