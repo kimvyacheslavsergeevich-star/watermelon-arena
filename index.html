@@ -137,6 +137,7 @@
           <div class="lo-mini" data-go-inv="pistol"><div class="lo-mini-prev"><canvas id="miniPistolCv" width="84" height="58"></canvas></div><div><div class="lo-mini-lbl">Слот 1</div><div class="lo-mini-val" id="loPistol">Пистолет</div></div></div>
           <div class="lo-mini" data-go-inv="shotgun"><div class="lo-mini-prev"><canvas id="miniShotgunCv" width="84" height="58"></canvas></div><div><div class="lo-mini-lbl">Слот 2</div><div class="lo-mini-val" id="loShotgun">Дробовик</div></div></div>
           <div class="lo-mini" data-go-inv="mug"><div class="lo-mini-prev"><canvas id="miniMugCv" width="84" height="58"></canvas></div><div><div class="lo-mini-lbl">Слот 3</div><div class="lo-mini-val" id="loMug">Молоко</div></div></div>
+          <div class="lo-mini" data-go-inv="taunt"><div class="lo-mini-prev"><canvas id="miniTauntCv" width="84" height="58"></canvas></div><div><div class="lo-mini-lbl">Насмешка [G]</div><div class="lo-mini-val" id="loTaunt">Нет</div></div></div>
           <div class="lo-mini" data-go-inv="skin"><div class="lo-mini-prev"><canvas id="miniSkinCv" width="84" height="58"></canvas></div><div><div class="lo-mini-lbl">Облик</div><div class="lo-mini-val" id="loSkin">Кожура арбуза</div></div></div>
         </div>
         <div class="net-status-chip"><span class="status-dot" id="netDot"></span><span id="netTxt">Онлайн</span></div>
@@ -162,6 +163,7 @@
               <button class="flt-btn" data-flt="pistol">Пистолеты</button>
               <button class="flt-btn" data-flt="shotgun">Дробовики</button>
               <button class="flt-btn" data-flt="mug">Кружки</button>
+              <button class="flt-btn" data-flt="taunt">Насмешки</button>
               <button class="flt-btn" data-flt="skin">Скины</button>
               <button class="flt-btn" data-flt="case">Кейсы</button>
             </div>
@@ -521,6 +523,7 @@
     <button class="tbtn" id="tbFire">Огонь</button><button class="tbtn" id="tbDash">Рывок</button>
     <button class="tbtn hidden" id="tbAds">ПКМ</button><button class="tbtn" id="tbReload">R</button>
     <button class="tbtn" id="tbMug" style="right:max(84px,env(safe-area-inset-right));bottom:max(264px,env(safe-area-inset-bottom));width:48px;height:48px;background:rgba(245,166,35,.9);color:#090d14;">3</button>
+    <button class="tbtn" id="tbTaunt">G</button>
   </div>
 
   <div id="titleOverlay" class="hidden"><div class="title-banner stroke-text" id="titleText"></div></div>
@@ -540,6 +543,9 @@
       <button class="cq" data-cmd="drop lemonade">lemonade</button>
       <button class="cq" data-cmd="drop caramel_melon">caramel</button>
       <button class="cq" data-cmd="drop case_freezer">case_freezer</button>
+      <button class="cq" data-cmd="drop case_taunts">case_taunts</button>
+      <button class="cq" data-cmd="drop case_guns_mugs_1">g&amp;m #1</button>
+      <button class="cq" data-cmd="drop case_guns_mugs_2">g&amp;m #2</button>
       <button class="cq" data-cmd="give @me crossbow">crossbow</button>
       <button class="cq" data-cmd="give @me minigun">minigun</button>
       <button class="cq" data-cmd="give @me silencer">silencer</button>
@@ -549,7 +555,7 @@
       <button class="cq" data-cmd="help">help</button>
     </div>
     <div id="consoleLog"></div>
-    <div class="con-bar"><span>&gt;</span><input id="consoleInput" autocomplete="off" spellcheck="false" placeholder="help | drop lemonade | give @me ricochet | cheat | bomb" /></div>
+    <div class="con-bar"><span>&gt;</span><input id="consoleInput" autocomplete="off" spellcheck="false" placeholder="help | drop case_taunts | give @me conga | cheat | bomb" /></div>
   </div>
 </section>
 
