@@ -2,9 +2,10 @@
  * Единый файл всех визуальных ассетов Watermelon Arena:
  *  - ICONS: набор единых SVG-иконок интерфейса (вместо эмодзи)
  *  - drawWeaponShape: детализированные иллюстрации всех 12 видов оружия
+ *  - drawMugShape: 3 кружки (Молоко, Лимонад, Карамельный Арбуз)
  *  - drawCaseShape: 4 тематических кейса с замками, бликами и эмблемами
  *  - drawMelon: проработанный арбуз (текстура кожуры, укус, семечки, глаза, блики, рука)
- *  - drawObstacle / drawZone / drawMapPreview: улучшенные ассеты окружения для 6 карт
+ *  - drawObstacle / drawZone / drawMapPreview: ассеты окружения
  */
 'use strict';
 
@@ -28,6 +29,7 @@ const ICONS = {
   weapon:    _svg('<path d="M3 10h16v4H9l-1 6H4l1-6H3v-4z"/><path d="M19 11h2v2h-2"/>', 24),
   caseBox:   _svg('<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 11h18"/><rect x="10" y="9.5" width="4" height="4" rx="1" fill="currentColor"/>', 24),
   skin:      _svg('<circle cx="12" cy="12" r="8"/><path d="M4.5 12h15M8 5.2c1.5 4.5 1.5 9.1 0 13.6M16 5.2c-1.5 4.5-1.5 9.1 0 13.6"/>', 24),
+  mug:       _svg('<path d="M5 7h11v8a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7z"/><path d="M16 9h2a2.5 2.5 0 0 1 0 5h-2"/>', 18),
   slice:     `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 0 18 0H3z" fill="#ef4444" stroke="#090d14" stroke-width="2"/><path d="M2.2 10a9.8 9.8 0 0 0 19.6 0" fill="none" stroke="#22c55e" stroke-width="3.2" stroke-linecap="round"/><circle cx="9.5" cy="13.5" r="1" fill="#090d14"/><circle cx="14.5" cy="13.5" r="1" fill="#090d14"/><circle cx="12" cy="15.5" r="1" fill="#090d14"/></svg>`,
   gift:      _svg('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M12 8v13"/>', 18),
   tv:        _svg('<rect x="3" y="6" width="18" height="13" rx="2"/><polyline points="8 3 12 6 16 3"/>', 16),
@@ -51,20 +53,17 @@ function drawCaseShape(c, id, s = 1, t = 0) {
   c.lineJoin = 'round';
   c.lineCap = 'round';
 
-  // Мягкое свечение под кейсом
   const gl = c.createRadialGradient(0, 2, 4, 0, 2, 30);
   gl.addColorStop(0, cs.color + '55');
   gl.addColorStop(1, cs.color + '00');
   c.fillStyle = gl;
   c.beginPath(); c.arc(0, 2, 30, 0, Math.PI * 2); c.fill();
 
-  // Ручка сверху
   c.strokeStyle = '#090d14'; c.lineWidth = 5;
   c.beginPath(); c.roundRect(-9, -24, 18, 8, 3); c.stroke();
   c.strokeStyle = '#64748b'; c.lineWidth = 2.2;
   c.beginPath(); c.roundRect(-9, -24, 18, 8, 3); c.stroke();
 
-  // Корпус с металлическим градиентом
   const bg = c.createLinearGradient(0, -18, 0, 18);
   bg.addColorStop(0, '#334155');
   bg.addColorStop(0.48, '#1e293b');
@@ -72,30 +71,25 @@ function drawCaseShape(c, id, s = 1, t = 0) {
   c.fillStyle = bg; c.strokeStyle = '#090d14'; c.lineWidth = 2.6;
   c.beginPath(); c.roundRect(-25, -18, 50, 36, 6); c.fill(); c.stroke();
 
-  // Тематическая полоса + блик
   c.fillStyle = cs.color;
   c.fillRect(-23, -4, 46, 8);
   c.fillStyle = 'rgba(255,255,255,.22)';
   c.fillRect(-22, -15, 44, 5);
 
-  // Металлические уголки и заклёпки
   c.fillStyle = '#475569';
   for (const [rx, ry] of [[-21, -14], [19, -14], [-21, 12], [19, 12]]) {
     c.beginPath(); c.arc(rx, ry, 1.8, 0, Math.PI * 2); c.fill();
   }
 
-  // Диагональные полосы по краям
   c.fillStyle = 'rgba(9,13,20,.38)';
   c.fillRect(-23, -4, 7, 8); c.fillRect(16, -4, 7, 8);
 
-  // Центральный замок
   c.fillStyle = '#0f172a'; c.strokeStyle = '#090d14'; c.lineWidth = 2.2;
   c.beginPath(); c.roundRect(-8, -9, 16, 17, 3); c.fill(); c.stroke();
   c.fillStyle = '#ffd54f';
   c.beginPath(); c.arc(0, -2, 3.2, 0, Math.PI * 2); c.fill();
   c.fillRect(-1.4, 0, 2.8, 4.5);
 
-  // Живой блик по диагонали
   const shX = ((t * 28) % 90) - 45;
   c.save();
   c.beginPath(); c.roundRect(-24, -17, 48, 34, 5); c.clip();
@@ -135,7 +129,6 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.fillStyle = _metalGrad(c, 0, -9, 13, '#38bdf8', '#0369a1');
     c.beginPath(); c.roundRect(-27, -9, 51, 13, 4); c.fill(); c.stroke();
     c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(-22, -7, 41, 3);
-    // Компенсатор и неоновая вставка
     c.fillStyle = '#f5a623'; c.beginPath(); c.roundRect(21, -8, 10, 10, 2); c.fill(); c.stroke();
     c.fillStyle = '#e0f2fe'; c.fillRect(-16, -2, 24, 2.5);
   }
@@ -144,7 +137,6 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.beginPath(); c.roundRect(-24, 3, 12, 18, 3); c.fill(); c.stroke();
     c.fillStyle = _metalGrad(c, 0, -8, 12, '#64748b', '#1e293b');
     c.beginPath(); c.roundRect(-34, -8, 68, 11, 3); c.fill(); c.stroke();
-    // Прицел
     c.fillStyle = '#1e293b'; c.fillRect(-10, -11, 5, 4); c.fillRect(6, -11, 5, 4);
     c.fillStyle = _metalGrad(c, 0, -18, 9, '#ffd54f', '#b45309');
     c.beginPath(); c.roundRect(-16, -18, 32, 9, 3); c.fill(); c.stroke();
@@ -152,16 +144,13 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.fillStyle = 'rgba(255,255,255,.4)'; c.fillRect(-30, -6, 60, 2.5);
   }
   else if (id === 'crossbow') {
-    // Ложе
     c.fillStyle = _metalGrad(c, 0, -5, 10, '#b45309', '#451a03');
     c.beginPath(); c.roundRect(-30, -5, 58, 10, 4); c.fill(); c.stroke();
     c.fillStyle = '#475569'; c.fillRect(-8, -3, 30, 6);
-    // Дуга лука
     c.strokeStyle = '#090d14'; c.lineWidth = 7.5;
     c.beginPath(); c.arc(12, 0, 23, -1.08, 1.08); c.stroke();
     c.strokeStyle = '#fde68a'; c.lineWidth = 3.6;
     c.beginPath(); c.arc(12, 0, 23, -1.08, 1.08); c.stroke();
-    // Тетива + натянутый болт
     const pull = clamp(anim, 0, 1) * 14;
     c.strokeStyle = '#f8fafc'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(22, -20); c.lineTo(-10 - pull, 0); c.lineTo(22, 20); c.stroke();
@@ -169,22 +158,18 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.beginPath(); c.moveTo(-9 - pull, 0); c.lineTo(32 - pull * 0.3, 0); c.stroke();
     c.strokeStyle = anim > 0.7 ? '#facc15' : '#cbd5e1'; c.lineWidth = 2.6;
     c.beginPath(); c.moveTo(-9 - pull, 0); c.lineTo(32 - pull * 0.3, 0); c.stroke();
-    // Наконечник болта
     c.fillStyle = anim > 0.7 ? '#fde047' : '#e2e8f0';
     c.beginPath(); c.moveTo(36 - pull * 0.3, 0); c.lineTo(27 - pull * 0.3, -4); c.lineTo(27 - pull * 0.3, 4); c.closePath(); c.fill();
   }
   else if (id === 'minigun') {
-    // Короб + боезапас
     c.fillStyle = _metalGrad(c, 0, -12, 24, '#334155', '#0f172a');
     c.beginPath(); c.roundRect(-30, -12, 30, 24, 5); c.fill(); c.stroke();
     c.fillStyle = '#f97316'; c.beginPath(); c.roundRect(-24, -17, 18, 7, 2); c.fill(); c.stroke();
     c.fillStyle = '#facc15'; c.fillRect(-20, 4, 10, 4);
-    // Вращающиеся стволы
     const spin = anim > 0 ? Math.sin(performance.now() * 0.045) * 1.8 * anim : 0;
     c.fillStyle = _metalGrad(c, 0, -11, 22, '#94a3b8', '#334155');
     c.fillRect(0, -10 + spin, 34, 5.5); c.fillRect(0, -2.5 - spin, 34, 5.5); c.fillRect(0, 5 + spin, 34, 5.5);
     c.strokeRect(0, -10, 34, 20.5);
-    // Кожухи-хомуты
     c.fillStyle = '#1e293b'; c.fillRect(10, -11, 4, 22.5); c.fillRect(26, -11, 4, 22.5);
     if (anim >= 0.65) {
       c.fillStyle = 'rgba(251,146,60,.6)';
@@ -196,11 +181,9 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.beginPath(); c.roundRect(-20, 3, 12, 17, 3); c.fill(); c.stroke();
     c.fillStyle = _metalGrad(c, 0, -10, 14, '#4ade80', '#15803d');
     c.beginPath(); c.roundRect(-25, -10, 48, 14, 6); c.fill(); c.stroke();
-    // Полоски арбуза + бак со жвачкой
     c.fillStyle = '#052e16'; c.fillRect(-16, -9, 3, 12); c.fillRect(-6, -9, 3, 12);
     c.fillStyle = '#fb7185'; c.beginPath(); c.roundRect(7, -16, 15, 11, 5); c.fill(); c.stroke();
     c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.arc(12, -12, 2.5, 0, Math.PI * 2); c.fill();
-    // Сопло
     c.fillStyle = '#f43f5e'; c.beginPath(); c.arc(24, -3, 4.2, 0, Math.PI * 2); c.fill(); c.stroke();
   }
   else if (id === 'ricochet') {
@@ -209,7 +192,6 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.fillStyle = _metalGrad(c, 0, -10, 14, '#a855f7', '#581c87');
     c.beginPath(); c.roundRect(-24, -10, 48, 14, 4); c.fill(); c.stroke();
     c.fillStyle = '#e879f9'; c.fillRect(-18, -6, 32, 4);
-    // Призма-отражатель на дуле
     c.fillStyle = '#38bdf8';
     c.beginPath(); c.moveTo(22, -9); c.lineTo(30, -3); c.lineTo(22, 3); c.closePath(); c.fill(); c.stroke();
   }
@@ -226,7 +208,6 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.fillStyle = '#1e293b'; c.beginPath(); c.roundRect(-36, -4, 20, 14, 4); c.fill(); c.stroke();
     c.fillStyle = _metalGrad(c, 0, -10, 16, '#475569', '#0f172a');
     c.beginPath(); c.roundRect(-18, -10, 54, 16, 4); c.fill(); c.stroke();
-    // Светящееся ядро времени
     const pr = 7.5 + Math.sin(performance.now() * 0.008) * 1.1;
     c.fillStyle = '#22d3ee'; c.beginPath(); c.arc(8, -2, pr, 0, Math.PI * 2); c.fill(); c.stroke();
     c.fillStyle = '#e0f2fe'; c.beginPath(); c.arc(6, -4, 2.6, 0, Math.PI * 2); c.fill();
@@ -236,7 +217,6 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.fillStyle = '#0f172a'; c.beginPath(); c.roundRect(-36, -5, 21, 14, 4); c.fill(); c.stroke();
     c.fillStyle = _metalGrad(c, 0, -9, 14, '#64748b', '#1e293b');
     c.beginPath(); c.roundRect(-17, -9, 38, 14, 4); c.fill(); c.stroke();
-    // Глушитель
     c.fillStyle = _metalGrad(c, 0, -6, 9, '#94a3b8', '#334155');
     c.beginPath(); c.roundRect(19, -6.5, 21, 9, 3.5); c.fill(); c.stroke();
     c.fillStyle = '#38bdf8'; c.fillRect(-10, -6, 12, 3);
@@ -250,7 +230,6 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
     c.fillStyle = '#ef4444'; c.fillRect(10, -5.5, 4, 4); c.fillRect(16, -5.5, 4, 4);
   }
   else {
-    // Базовый дробовик
     c.fillStyle = _metalGrad(c, 0, -4, 15, '#a16207', '#451a03');
     c.beginPath(); c.roundRect(-36, -4, 22, 14, 4); c.fill(); c.stroke();
     c.fillStyle = _metalGrad(c, 0, -9, 14, '#64748b', '#1e293b');
@@ -262,9 +241,54 @@ function drawWeaponShape(c, id, s = 1, anim = 0) {
   c.restore();
 }
 
+/* ==================== КРУЖКИ (3-Й СЛОТ) ==================== */
+function drawMugShape(c, id, s = 1) {
+  c.save();
+  c.scale(s, s);
+  c.lineWidth = 2.6;
+  c.strokeStyle = '#090d14';
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+
+  // Ручка справа
+  c.beginPath();
+  c.arc(14, 1, 9, -Math.PI * 0.45, Math.PI * 0.45);
+  c.lineWidth = 7; c.strokeStyle = '#090d14'; c.stroke();
+  c.lineWidth = 3.2; c.strokeStyle = id === 'milk' ? '#e2e8f0' : id === 'lemonade' ? '#facc15' : '#f97316'; c.stroke();
+
+  c.lineWidth = 2.6; c.strokeStyle = '#090d14';
+  if (id === 'milk') {
+    c.fillStyle = _metalGrad(c, 0, -16, 36, '#ffffff', '#cbd5e1');
+    c.beginPath(); c.roundRect(-16, -15, 32, 34, 6); c.fill(); c.stroke();
+    c.fillStyle = '#38bdf8'; c.fillRect(-14, 0, 28, 8);
+    c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, -15, 15, 5, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.arc(-7, -14, 2.5, 0, Math.PI * 2); c.fill();
+  } else if (id === 'lemonade') {
+    c.fillStyle = _metalGrad(c, 0, -16, 36, '#fef08a', '#eab308');
+    c.beginPath(); c.roundRect(-15, -15, 30, 34, 6); c.fill(); c.stroke();
+    c.strokeStyle = '#090d14'; c.lineWidth = 5;
+    c.beginPath(); c.moveTo(4, -14); c.lineTo(10, -25); c.stroke();
+    c.strokeStyle = '#ef4444'; c.lineWidth = 2.4; c.stroke();
+    c.fillStyle = '#facc15'; c.strokeStyle = '#090d14'; c.lineWidth = 2;
+    c.beginPath(); c.arc(-11, -15, 7, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.75)';
+    c.beginPath(); c.arc(-4, 2, 2.2, 0, Math.PI * 2); c.arc(5, -5, 1.8, 0, Math.PI * 2); c.arc(2, 9, 2.6, 0, Math.PI * 2); c.fill();
+  } else {
+    c.fillStyle = _metalGrad(c, 0, -16, 36, '#22c55e', '#15803d');
+    c.beginPath(); c.roundRect(-15, -15, 30, 34, 6); c.fill(); c.stroke();
+    c.fillStyle = '#fb923c'; c.strokeStyle = '#090d14'; c.lineWidth = 2.2;
+    c.beginPath(); c.roundRect(-16, -16, 32, 11, 5); c.fill(); c.stroke();
+    c.beginPath(); c.arc(-7, -5, 4, 0, Math.PI, false); c.arc(6, -6, 3.5, 0, Math.PI, false); c.fill();
+    c.fillStyle = '#fef08a'; c.font = '900 13px Rubik,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('?', 0, 7);
+  }
+  c.restore();
+}
+
 function drawItemThumb(c, it, cx, cy, wScale = 1.2, mScale = 26, cScale = 1.1) {
   c.save(); c.translate(cx, cy);
   if (it.kind === 'weapon') drawWeaponShape(c, it.id, wScale);
+  else if (it.kind === 'mug') drawMugShape(c, it.id, wScale * 0.92);
   else if (it.kind === 'case') drawCaseShape(c, it.id, cScale);
   else drawMelon(c, it.id, 'pistol', -0.15, mScale, false);
   c.restore();
@@ -275,32 +299,27 @@ function drawMelon(c, skinId, weaponId, angle, r = 22, hitFlash = false, aura = 
   const s = getSkin(skinId), rx = r * 1.08, ry = r * 0.96, lw = Math.max(2.2, Math.min(4.2, r * 0.095));
   c.save(); c.globalAlpha = alpha;
 
-  // Контактная тень
   if (!hitFlash && r >= 18) {
     c.fillStyle = 'rgba(0,0,0,.28)';
     c.beginPath(); c.ellipse(2, r * 0.72, rx * 0.85, r * 0.34, 0, 0, Math.PI * 2); c.fill();
   }
-  // Аура (команда / WP / хост)
   if (aura) {
     c.strokeStyle = aura; c.lineWidth = lw * 1.25;
     c.beginPath(); c.ellipse(0, 0, rx + r * 0.27, ry + r * 0.27, angle, 0, Math.PI * 2); c.stroke();
   }
   c.rotate(angle); c.lineCap = 'round'; c.lineJoin = 'round';
 
-  // Листик и хвостик
   c.fillStyle = '#22c55e'; c.strokeStyle = '#090d14'; c.lineWidth = lw * 0.82;
   c.beginPath(); c.ellipse(-rx * 1.04, ry * 0.22, r * 0.25, r * 0.13, -0.7, 0, Math.PI * 2); c.fill(); c.stroke();
   c.strokeStyle = '#090d14'; c.lineWidth = lw * 1.9;
   c.beginPath(); c.moveTo(-rx * 0.88, 0); c.bezierCurveTo(-rx * 1.24, -ry * 0.1, -rx * 1.28, -ry * 0.44, -rx * 1.04, -ry * 0.4); c.stroke();
   c.strokeStyle = '#65a30d'; c.lineWidth = lw * 0.9; c.stroke();
 
-  // Тело арбуза
   const body = () => { c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); };
   c.fillStyle = hitFlash ? '#fff' : s.rind; body(); c.fill();
 
   if (!hitFlash) {
     c.save(); body(); c.clip();
-    // Полосы кожуры
     c.fillStyle = s.stripe;
     for (const k of [-0.72, -0.36, 0, 0.36, 0.72]) {
       c.beginPath();
@@ -308,12 +327,10 @@ function drawMelon(c, skinId, weaponId, angle, r = 22, hitFlash = false, aura = 
       for (let i = 8; i >= 0; i--) { const t = i / 8, x = -rx * 1.05 + t * rx * 2.1, b = Math.sin(t * Math.PI), y = k * ry * (0.28 + b * 0.85) + r * (0.06 + b * 0.06); c.lineTo(x, y); }
       c.closePath(); c.fill();
     }
-    // Объёмный градиент
     const sh = c.createRadialGradient(-rx * 0.28, -ry * 0.32, r * 0.1, 0, 0, rx * 1.18);
     sh.addColorStop(0, 'rgba(255,255,255,.26)'); sh.addColorStop(0.55, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.38)');
     c.fillStyle = sh; c.fillRect(-rx * 1.2, -ry * 1.2, rx * 2.4, ry * 2.4);
 
-    // Фирменный укус с сочной мякотью и семечками
     const bx = -rx * 0.18, by = -ry * 0.92;
     c.fillStyle = '#e5f5d6'; c.strokeStyle = '#090d14'; c.lineWidth = lw * 0.82;
     c.beginPath(); c.arc(bx, by, r * 0.43, 0, Math.PI * 2); c.fill(); c.stroke();
@@ -322,14 +339,12 @@ function drawMelon(c, skinId, weaponId, angle, r = 22, hitFlash = false, aura = 
     for (const [sx, sy] of [[-0.13, 0.14], [0.02, 0.19], [0.15, 0.12]]) {
       c.beginPath(); c.ellipse(bx + r * sx, by + r * sy, r * 0.04, r * 0.065, 0, 0, Math.PI * 2); c.fill();
     }
-    // Глянцевый блик
     c.fillStyle = 'rgba(255,255,255,.34)';
     c.beginPath(); c.ellipse(-rx * 0.35, ry * 0.38, r * 0.25, r * 0.11, 0.45, 0, Math.PI * 2); c.fill();
     c.restore();
   }
   c.strokeStyle = '#090d14'; c.lineWidth = lw; body(); c.stroke();
 
-  // Тактические глаза с бликами и бровями
   for (const ey of [-r * 0.27, r * 0.27]) {
     c.fillStyle = '#fff'; c.strokeStyle = '#090d14'; c.lineWidth = lw * 0.7;
     c.beginPath(); c.ellipse(r * 0.42, ey, r * 0.21, r * 0.2, 0, 0, Math.PI * 2); c.fill(); c.stroke();
@@ -339,7 +354,6 @@ function drawMelon(c, skinId, weaponId, angle, r = 22, hitFlash = false, aura = 
   c.strokeStyle = '#090d14'; c.lineWidth = lw;
   c.beginPath(); c.moveTo(r * 0.22, -r * 0.48); c.lineTo(r * 0.59, -r * 0.35); c.moveTo(r * 0.22, r * 0.48); c.lineTo(r * 0.59, r * 0.35); c.stroke();
 
-  // Рука + оружие
   c.save();
   c.translate(r * 0.42, r * 0.72);
   drawWeaponShape(c, weaponId || 'pistol', r / 54, wAnim);
@@ -350,7 +364,7 @@ function drawMelon(c, skinId, weaponId, angle, r = 22, hitFlash = false, aura = 
   c.restore();
 }
 
-/* ==================== ОКРУЖЕНИЕ КАРТ (ПРОПЫ И ЗОНЫ) ==================== */
+/* ==================== ОКРУЖЕНИЕ КАРТ ==================== */
 function drawZone(c, z, theme) {
   c.save();
   if (z.kind === 'ice') {
@@ -369,7 +383,6 @@ function drawZone(c, z, theme) {
     for (let ry = z.y + 44; ry < z.y + z.h - 24; ry += 50) {
       c.beginPath(); c.moveTo(z.x + 24, ry); c.bezierCurveTo(z.x + z.w * 0.35, ry - 10, z.x + z.w * 0.65, ry + 10, z.x + z.w - 24, ry); c.stroke();
     }
-    // Спасательный круг-декор
     c.strokeStyle = '#ef4444'; c.lineWidth = 8;
     c.beginPath(); c.arc(z.x + z.w * 0.25, z.y + z.h * 0.25, 16, 0, Math.PI * 2); c.stroke();
     c.strokeStyle = '#fff'; c.lineWidth = 4; c.setLineDash([8, 8]);
@@ -377,7 +390,6 @@ function drawZone(c, z, theme) {
   } else if (z.kind === 'swamp') {
     c.fillStyle = 'rgba(22,101,52,.62)'; c.strokeStyle = '#365314'; c.lineWidth = 5;
     c.beginPath(); c.roundRect(z.x, z.y, z.w, z.h, 42); c.fill(); c.stroke();
-    // Кувшинки
     c.fillStyle = '#4ade80'; c.strokeStyle = '#14532d'; c.lineWidth = 2.5;
     for (const [lx, ly] of [[0.3, 0.3], [0.7, 0.62], [0.45, 0.78]]) {
       c.beginPath(); c.arc(z.x + z.w * lx, z.y + z.h * ly, 15, 0.3, Math.PI * 2 - 0.3); c.lineTo(z.x + z.w * lx, z.y + z.h * ly); c.closePath(); c.fill(); c.stroke();
@@ -395,7 +407,6 @@ function drawZone(c, z, theme) {
 function drawObstacle(c, r, theme) {
   if (r.kind === 'bush') return;
   c.save();
-  // Тень
   c.fillStyle = 'rgba(9,13,20,.34)';
   c.beginPath(); c.roundRect(r.x + 8, r.y + 10, r.w, r.h, 10); c.fill();
   c.lineWidth = 3.5; c.strokeStyle = '#090d14';
@@ -405,7 +416,6 @@ function drawObstacle(c, r, theme) {
     c.fillStyle = _metalGrad(c, r.x, r.y, r.h, col[0], col[1]);
     c.beginPath(); c.roundRect(r.x, r.y, r.w, r.h, 8); c.fill(); c.stroke();
     c.fillStyle = 'rgba(255,255,255,.22)'; c.fillRect(r.x + 6, r.y + 6, Math.max(0, r.w - 12), 8);
-    // Доски/усилители + крест
     c.strokeStyle = 'rgba(9,13,20,.32)'; c.lineWidth = 3;
     c.beginPath(); c.moveTo(r.x + 12, r.y + 12); c.lineTo(r.x + r.w - 12, r.y + r.h - 12); c.moveTo(r.x + r.w - 12, r.y + 12); c.lineTo(r.x + 12, r.y + r.h - 12); c.stroke();
     c.fillStyle = '#090d14';
@@ -432,7 +442,6 @@ function drawBush(c, r, theme, inside) {
   c.beginPath(); c.roundRect(r.x, r.y, r.w, r.h, Math.min(r.w, r.h) * 0.42); c.fill(); c.stroke();
   c.fillStyle = col[0];
   c.beginPath(); c.roundRect(r.x + 9, r.y + 7, Math.max(10, r.w - 24), Math.max(10, r.h * 0.4), 14); c.fill();
-  // Маленькие ягодки/снежинки для живости
   c.fillStyle = theme === 'freezer' ? '#e0f2fe' : theme === 'death_night' ? '#a78bfa' : '#fb7185';
   c.beginPath(); c.arc(r.x + r.w * 0.3, r.y + r.h * 0.65, 4, 0, Math.PI * 2); c.arc(r.x + r.w * 0.72, r.y + r.h * 0.35, 3.5, 0, Math.PI * 2); c.fill();
   c.restore();
