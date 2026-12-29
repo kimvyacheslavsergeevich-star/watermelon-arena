@@ -57,7 +57,7 @@
         <label class="field">Позывной<input class="input" id="regNick" minlength="2" maxlength="18" placeholder="От 2 до 18 символов" autocomplete="username" required /></label>
         <label class="field">Пароль
           <div class="pw-wrap">
-            <input class="input" id="regPass" type="password" minlength="6" placeholder="Минимум 6 символа" autocomplete="new-password" required />
+            <input class="input" id="regPass" type="password" minlength="6" placeholder="Минимум 6 символов" autocomplete="new-password" required />
             <button type="button" class="pw-eye" data-toggle-pw="regPass" aria-label="Показать пароль"></button>
           </div>
         </label>
@@ -93,10 +93,9 @@
     </div>
   </header>
 
-  <!-- PLAY / MATCHMAKING (CLEAN GRID — NO OVERLAPS) -->
+  <!-- PLAY / MATCHMAKING -->
   <main id="tab-play" class="play-stage">
     <div class="play-grid">
-      <!-- Top banner if Weekly Drop ready -->
       <button class="wk-alert hidden" id="playWkAlert">
         <span class="ic-inline" data-icon="gift"></span>
         <span>Еженедельный дроп готов — забери 1 из 4 наград!</span>
@@ -110,11 +109,12 @@
 
       <div class="play-dock">
         <div class="mode-pills" id="modeList">
-          <button class="mode-pill active" data-mode="competitive">Рейтинг 5v5</button>
-          <button class="mode-pill" data-mode="casual">Обычный 5v5</button>
-          <button class="mode-pill" data-mode="dm">Deathmatch</button>
+          <button class="mode-pill active" data-mode="koth">Царь горы</button>
+          <button class="mode-pill" data-mode="royale">Королев. битва</button>
+          <button class="mode-pill" data-mode="juggernaut">Джаггернаут</button>
+          <button class="mode-pill" data-mode="ctf" id="dailyModeBtn">Режим дня</button>
         </div>
-        <div class="mode-sub" id="modeSubTxt">5v5 • Влияет на ELO</div>
+        <div class="mode-sub" id="modeSubTxt">5v5 • Удерживай точку в центре</div>
         <div class="map-pick-row" id="mmMapPicks"></div>
 
         <div class="mm-bar hidden" id="mmQueueBar">
@@ -176,7 +176,7 @@
     </div>
   </section>
 
-  <!-- STORE (COMPACT 2-ROW LAYOUT) -->
+  <!-- STORE -->
   <section id="tab-store" class="screen-panel hidden">
     <div class="panel-inner">
       <div class="panel-head">
@@ -250,7 +250,11 @@
         <button class="btn btn-ct btn-sm" type="submit">Войти</button>
         <input class="input" id="srvSearch" placeholder="Поиск комнаты..." style="flex:1;min-width:150px;padding:7px 10px;" />
         <select class="select" id="srvFilter" style="width:auto;padding:7px 10px;">
-          <option value="all">Все</option><option value="competitive">5v5 Рейтинг</option><option value="casual">5v5 Обычный</option><option value="dm">DM</option>
+          <option value="all">Все режимы</option>
+          <option value="koth">Царь горы</option>
+          <option value="royale">Королевская битва</option>
+          <option value="juggernaut">Джаггернаут</option>
+          <option value="ctf">Захват Корок</option>
         </select>
         <button class="btn btn-slate btn-sm" type="button" id="refreshSrvBtn">↻</button>
       </form>
@@ -374,7 +378,7 @@
   <div class="modal" style="text-align:center;border-top:6px solid var(--green);">
     <div style="font-size:11px;font-weight:900;letter-spacing:.14em;color:#4ade80;text-transform:uppercase;">Официальный матчмейкинг</div>
     <div class="stroke-text" style="font-size:28px;margin:6px 0;">МАТЧ НАЙДЕН</div>
-    <div style="font-size:13px;color:var(--muted);font-weight:700;" id="mmFoundInfo">5v5 • Морозилка</div>
+    <div style="font-size:13px;color:var(--muted);font-weight:700;" id="mmFoundInfo">Царь горы • Сок-Ток</div>
     <div style="font-size:28px;font-weight:900;color:var(--amber);margin:10px 0;" id="mmAcceptTimer">15</div>
     <button class="btn btn-green" id="mmAcceptBtn" style="width:100%;padding:14px;font-size:16px;">ПРИНЯТЬ</button>
   </div>
@@ -389,7 +393,7 @@
         <label class="field">Цвет<input class="input" id="clanColorInp" type="color" value="#f5a623" style="padding:4px;height:40px;" /></label>
       </div>
       <label class="field">Название клана<input class="input" id="clanNameInp" minlength="3" maxlength="24" placeholder="Watermelon Squad" required /></label>
-      <label class="field">Описание<input class="input" id="clanDescInp" maxlength="70" placeholder="Играем 5v5 каждый вечер" /></label>
+      <label class="field">Описание<input class="input" id="clanDescInp" maxlength="70" placeholder="Играем каждый вечер" /></label>
       <button class="btn btn-green" type="submit" style="padding:11px;">Создать клан</button>
     </form>
   </div>
@@ -420,13 +424,20 @@
     <form id="createSrvForm" class="form-col">
       <label class="field">Название<input class="input" id="srvName" maxlength="32" required /></label>
       <div class="eq-2">
-        <label class="field">Режим<select class="select" id="srvMode"><option value="casual">Обычный 5v5</option><option value="competitive">Рейтинг</option><option value="dm">Deathmatch</option></select></label>
+        <label class="field">Режим
+          <select class="select" id="srvMode">
+            <option value="koth">Царь горы</option>
+            <option value="royale">Королевская битва</option>
+            <option value="juggernaut">Джаггернаут</option>
+            <option value="ctf">Захват Корок (День)</option>
+          </select>
+        </label>
         <label class="field">Карта<select class="select" id="srvMap"></select></label>
       </div>
       <button class="btn btn-ghost btn-xs" type="button" id="importMapModalBtn">+ Загрузить карту .json</button>
       <div class="eq-2">
-        <label class="field">Ботов<input class="input" id="srvBots" type="number" min="0" max="14" value="4" /></label>
-        <label class="field">Цель фрагов<input class="input" id="srvGoal" type="number" min="5" max="50" value="15" /></label>
+        <label class="field">Ботов<input class="input" id="srvBots" type="number" min="0" max="14" value="9" /></label>
+        <label class="field">Цель<input class="input" id="srvGoal" type="number" min="1" max="120" value="60" /></label>
       </div>
       <button class="btn btn-green" type="submit" style="padding:11px;">Запустить</button>
     </form>
@@ -466,7 +477,7 @@
 
   <div class="hud-top">
     <div class="ht-team a"><span id="hudScoreA">0</span><div class="ht-pips" id="pipsA"></div></div>
-    <div class="ht-mid"><div class="ht-clock" id="hudTimer">02:00</div><div class="ht-goal" id="hudGoalTxt">До 15</div></div>
+    <div class="ht-mid"><div class="ht-clock" id="hudTimer">03:00</div><div class="ht-goal" id="hudGoalTxt">До 60</div></div>
     <div class="ht-team b"><span id="hudScoreB">0</span><div class="ht-pips" id="pipsB"></div></div>
   </div>
 
@@ -513,7 +524,7 @@
 
   <div id="scoreboard" class="hidden">
     <div class="sb-card">
-      <div class="m-head" style="margin-bottom:8px;"><h3 id="sbTitle">Таблица</h3><div style="display:flex;gap:6px;align-items:center;"><span class="tag tag-comp" id="sbGoal">Цель: 15</span><button class="btn btn-red btn-xs" id="sbCloseBtn">✕</button></div></div>
+      <div class="m-head" style="margin-bottom:8px;"><h3 id="sbTitle">Таблица</h3><div style="display:flex;gap:6px;align-items:center;"><span class="tag tag-comp" id="sbGoal">Цель: 60</span><button class="btn btn-red btn-xs" id="sbCloseBtn">✕</button></div></div>
       <table class="ctable"><thead><tr><th>Боец</th><th>Тип</th><th>Команда</th><th>K</th><th>D</th><th></th></tr></thead><tbody id="sbBody"></tbody></table>
     </div>
   </div>
