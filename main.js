@@ -15,8 +15,8 @@ const isCreator = () => Store.user && CREATOR_NICKS.includes(Store.user.nick.tri
 let secretBuffer = '';
 let horrorMode = false;
 
-const DONATE_URL = '#';
-const WP_PAY_URL = '#';
+const DONATE_URL = 'https://www.google.com/search?q=%D0%90%D1%80%D0%B1%D1%83%D0%B7&oq=%D0%90%D1%80%D0%B1%D1%83%D0%B7&gs_lcrp=EgZjaHJvbWUyBggAEEUYOTIPCAEQIxgnGPAFGJ4GGKIHMgYIAhAjGCcyDQgDEAAYgwEYsQMYgAQyDQgEEAAYgwEYsQMYgAQyBggFEEUYPTIGCAYQRRg9MgYIBxBFGD3SAQc4MjlqMGo3qAIAsAIA&sourceid=chrome&source=chrome.ob&ie=UTF-8';
+const WP_PAY_URL = 'https://www.google.com/search?q=%D0%90%D1%80%D0%B1%D1%83%D0%B7&oq=%D0%90%D1%80%D0%B1%D1%83%D0%B7&gs_lcrp=EgZjaHJvbWUyBggAEEUYOTIPCAEQIxgnGPAFGJ4GGKIHMgYIAhAjGCcyDQgDEAAYgwEYsQMYgAQyDQgEEAAYgwEYsQMYgAQyBggFEEUYPTIGCAYQRRg9MgYIBxBFGD3SAQc4MjlqMGo3qAIAsAIA&sourceid=chrome&source=chrome.ob&ie=UTF-8';
 const PROMO_CODES = {
   'WP-TEST':    { wpDays:30, label:'Watermelon Premium активирован на 30 дней!' },
   'VIBEUX':     { creator:'Vibeux', slices:500, label:'Код игрока Vibeux (+500 долек)' },
