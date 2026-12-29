@@ -7,7 +7,7 @@
 const SUPABASE_URL = 'https://ywmziriinujfjfxsnift.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable__VVlRZMN6HsymzOI7Frdww_I-Kol5sP';
 // Замени на свой адрес с Render (обязательно с wss:// вместо https://!)
-const WS_RELAY_URL = 'wss://СЮДА_ТВОЙ_АДРЕС.onrender.com';
+const WS_RELAY_URL = 'wss://watermelon-arena.onrender.com';
 
 const DB = {
   client: null,
