@@ -757,7 +757,8 @@ const Engine = {
   _pDash:false,_pRel:false,_seq:0,_predLog:[],_lastInpSig:'',_localFireCd:0,
   _snapBuf:new Map(),_renderOff:{x:0,y:0},
 
-  _seq:0,_predLog:[],_lastInpSig:'',_idleAcc:0,_localFireCd:0,
+  _seq:0,_predLog:[],_lastInpSig:'',_lastMvSig:'',_lastAngSent:0,_angAcc:0,_idleAcc:0,_localFireCd:0,
+  _snapBuf:new Map(),_renderOff:{x:0,y:0},_metaDirty:true,_snapMetaAcc:0,_entityMeta:new Map(),
 
   init(){
     this.ctx=this.canvas.getContext('2d',{alpha:false});
@@ -869,7 +870,8 @@ window.addEventListener('keydown', e => {
     UI.stopPodium();$('lobbyScreen').classList.add('hidden');$('resultModal').classList.add('hidden');$('devConsole').classList.add('hidden');$('dropModal').classList.add('hidden');$('hudDropAlert').classList.add('hidden');$('scoreboard').classList.add('hidden');$('gameScreen').classList.remove('hidden');
     const md=getMap(cfg.map);this.resize();this.bakeTerrain(md);this.hudCache=Object.create(null);this.hudTimer=0;this.sbPinned=false;this.keys=Object.create(null);this.mouse.down=false;this.mouse.rdown=false;this.accum=0;
     this.inpAcc=0;this._pDash=false;this._pRel=false;this._seq=0;this._predLog=[];this._lastInpSig='';this._idleAcc=0;this._localFireCd=0;
-    this._snapBuf.clear();this._renderOff.x=0;this._renderOff.y=0;
+    this._snapBuf.clear();this._entityMeta.clear();this._renderOff.x=0;this._renderOff.y=0;
+    g.entities.push(ent);this._metaDirty=true;this._snapMetaAcc=0;this._lastMvSig='';this._lastAngSent=0;this._angAcc=0;
     const snow=md.theme==='freezer'?Array.from({length:48},()=>({x:rand(0,md.width),y:rand(0,md.height),s:rand(1.5,3.5),v:rand(30,75)})):[];
     this.game={cfg,mapData:md,worldW:md.width||2000,worldH:md.height||1400,mode:cfg.mode,official:!!cfg.official,isHost:!!cfg.isHost,isClient:!!cfg.isClient,isSpectator:!!cfg.isSpectator,specFollow:null,obstacles:md.obstacles||[],zones:md.zones||[],lamps:md.lamps||[],snow,entities:[],bullets:[],puddles:[],particles:[],bombs:[],pickups:[],texts:[],scoreA:0,scoreB:0,goal:cfg.goal||15,timeLeft:cfg.mode==='competitive'?120:150,ended:false,cheats:false,speedMult:1,shake:0,zoom:1,camX:(md.width||2000)/2,camY:(md.height||1400)/2,consoleOpen:false,pickupTimer:7,titleTimer:0,dropSaveAcc:0,remoteInputs:new Map(),clientSeq:new Map(),evQueue:[],snapAge:0};
     $('hudSrv').textContent=`${cfg.name} • ${md.name}`;$('hudGoalTxt').textContent=`До ${this.game.goal}`;
@@ -900,7 +902,7 @@ window.addEventListener('keydown', e => {
     g.remoteInputs.set(pid,{...inp,dash:p.dash||inp.dash,reload:p.reload||inp.reload});
     if(typeof inp.seq==='number')g.clientSeq.set(pid,Math.max(g.clientSeq.get(pid)||0,inp.seq));
   },
-  onHostClientLeave(pid){const g=this.game;if(!g?.isHost)return;const i=g.entities.findIndex(e=>e.id===pid);if(i>=0){const n=g.entities[i].nick;swapPop(g.entities,i);g.remoteInputs.delete(pid);g.clientSeq.delete(pid);toast(`${n} вышел`,'error');Net.broadcastEvent({kind:'leave',nick:n});Net.heartbeat();}},
+  onHostClientLeave(pid){const g=this.game;if(!g?.isHost)return;const i=g.entities.findIndex(e=>e.id===pid);if(i>=0){const n=g.entities[i].nick;swapPop(g.entities,i);this._metaDirty=true;g.remoteInputs.delete(pid);g.clientSeq.delete(pid);toast(`${n} вышел`,'error');Net.broadcastEvent({kind:'leave',nick:n});Net.heartbeat();}},
   onClientMessage(m){if(m.kind==='welcome'&&this.game?.isClient&&!this.game.isSpectator)this.game.myNetId=Net.tabId;},
   onClientEvent(ev){
     if(!ev||!this.game)return;
@@ -928,46 +930,101 @@ window.addEventListener('keydown', e => {
 onClientSnapshot(s){
     const g=this.game;if(!g||!g.isClient||!s)return;
     g.scoreA=s.sA;g.scoreB=s.sB;g.timeLeft=s.tm;g.cheats=!!s.ch;g.snapAge=0;
-    if(Array.isArray(s.ev))for(const ev of s.ev)this.onClientEvent(ev);
+
+    if(Array.isArray(s.meta)){
+      for(const mt of s.meta)this._entityMeta.set(mt.id,mt);
+    }
+
+    if(Array.isArray(s.ev)){
+      let shotSnds=0;
+      for(const ev of s.ev){
+        // Не проигрываем больше 2 звуков выстрела за 1 снапшот, чтобы не было фризов
+        if(ev.kind==='shot'){if(++shotSnds>2)continue;}
+        this.onClientEvent(ev);
+      }
+    }
+
     const ack=s.ack?.[g.myNetId]||0;
     const now=performance.now();
     const seen=new Set();
+
     for(const se of s.es){
-      seen.add(se.id);let e=g.entities.find(x=>x.id===se.id);const isMe=!g.isSpectator&&se.id===g.myNetId;
+      seen.add(se.id);
+      const mt=this._entityMeta.get(se.id)||{};
+      let e=g.entities.find(x=>x.id===se.id);
+      const isMe=!g.isSpectator&&se.id===g.myNetId;
+
       if(!e){
-        const am={};for(const w of Object.values(WEAPONS))am[w.id]=w.mag;am[se.w]=se.ac??am[se.w];
-        e={id:se.id,nick:se.n,code:se.cd||'',clanTag:se.ct||'',wp:!!se.wp,team:se.t,skinId:se.sk,isPlayer:isMe,isBot:!!se.b,isRemote:!isMe&&!se.b,x:se.x,y:se.y,tx:se.x,ty:se.y,tvx:se.vx||0,tvy:se.vy||0,angle:se.a,radius:22,hp:se.hp,maxHp:se.mh||100,shield:se.sh,maxShield:100,alive:!!se.al,weapons:se.ws||['pistol','shotgun'],weapon:se.w,ammo:am,reloadTimer:se.rl||0,dashCd:se.dc||0,dashCdMax:se.dm||2.2,dashTimer:0,dashDirX:0,dashDirY:0,dashSpd:700,cloakTimer:se.cl||0,cloakCd:se.cc2||0,charging:!!se.cg,chargeCount:se.cc||0,burstLeft:se.bl||0,bowCharge:se.bc||0,spinTime:se.sp||0,ads:!!se.ad,speedBuff:se.sb||0,killBoost:se.kb||0,slowed:!!se.sl,onIce:!!se.ic,kills:se.k||0,deaths:se.d||0,hitFlash:se.hf||0};
-        g.entities.push(e);if(isMe){g.me=e;g.camX=e.x;g.camY=e.y;this.renderHotbar();}
+        const am={};for(const w of Object.values(WEAPONS))am[w.id]=w.mag;
+        if(se.ac!==undefined)am[se.w]=se.ac;
+        e={
+          id:se.id,nick:mt.n||'Игрок',code:mt.cd||'',clanTag:mt.ct||'',wp:!!mt.wp,
+          team:mt.t||'B',skinId:mt.sk||'rind',isPlayer:isMe,isBot:!!mt.b,isRemote:!isMe&&!mt.b,
+          x:se.x,y:se.y,vx:0,vy:0,tx:se.x,ty:se.y,tvx:se.vx||0,tvy:se.vy||0,
+          angle:se.a,radius:22,hp:se.hp,maxHp:mt.mh||100,shield:se.sh,maxShield:100,
+          alive:!!se.al,weapons:mt.ws||['pistol','shotgun'],weapon:se.w,ammo:am,
+          reloadTimer:se.rl||0,dashCd:se.dc||0,dashCdMax:mt.dm||2.2,dashTimer:0,
+          dashDirX:0,dashDirY:0,dashSpd:700,cloakTimer:se.cl||0,cloakCd:se.cc2||0,
+          charging:!!se.cg,chargeCount:se.cc||0,burstLeft:se.bl||0,bowCharge:se.bc||0,
+          spinTime:se.sp||0,ads:!!se.ad,speedBuff:se.sb||0,killBoost:se.kb||0,
+          slowed:!!se.sl,onIce:!!se.ic,kills:se.k||0,deaths:se.d||0,hitFlash:se.hf||0
+        };
+        g.entities.push(e);
+        if(isMe){g.me=e;g.camX=e.x;g.camY=e.y;this.renderHotbar();}
       }else{
+        if(mt.n)e.nick=mt.n;
+        if(mt.cd!==undefined)e.code=mt.cd;
+        if(mt.ct!==undefined)e.clanTag=mt.ct;
+        if(mt.wp!==undefined)e.wp=!!mt.wp;
+        if(mt.t)e.team=mt.t;
+        if(mt.sk)e.skinId=mt.sk;
+        if(mt.b!==undefined)e.isBot=!!mt.b;
+        if(mt.ws)e.weapons=mt.ws;
+        if(mt.mh)e.maxHp=mt.mh;
+        if(mt.dm)e.dashCdMax=mt.dm;
+
         const wasAlive=e.alive;
-        e.hp=se.hp;e.maxHp=se.mh||100;e.shield=se.sh;e.alive=!!se.al;
-        e.weapons=se.ws||e.weapons;if(!isMe||!e.weapon)e.weapon=se.w;
+        e.hp=se.hp;e.shield=se.sh;e.alive=!!se.al;
+        if(!isMe||!e.weapon)e.weapon=se.w;
         if(se.ac!==undefined)e.ammo[se.w]=se.ac;
-        e.reloadTimer=se.rl||0;e.dashCd=se.dc||0;e.dashCdMax=se.dm||2.2;
+        e.reloadTimer=se.rl||0;e.dashCd=se.dc||0;
         e.cloakTimer=se.cl||0;e.cloakCd=se.cc2||0;e.charging=!!se.cg;e.chargeCount=se.cc||0;
         e.burstLeft=se.bl||0;e.bowCharge=se.bc||0;e.spinTime=se.sp||0;e.speedBuff=se.sb||0;
         e.killBoost=se.kb||0;e.slowed=!!se.sl;e.onIce=!!se.ic;e.kills=se.k||0;e.deaths=se.d||0;e.hitFlash=se.hf||0;
+
         if(!isMe){
           const buf=this._snapBuf.get(se.id)||[];
-          buf.push({t:now,x:se.x,y:se.y,vx:se.vx||0,vy:se.vy||0,a:se.a});
-          if(buf.length>16)buf.shift();
-          this._snapBuf.set(se.id,buf);
+          if(!buf.length||now>buf[buf.length-1].t){
+            buf.push({t:now,x:se.x,y:se.y,vx:se.vx||0,vy:se.vy||0,a:se.a});
+            if(buf.length>12)buf.shift();
+            this._snapBuf.set(se.id,buf);
+          }
           e.ads=!!se.ad;
         }else{
-          if(!wasAlive&&e.alive){e.x=se.x;e.y=se.y;this._predLog=[];this._renderOff.x=0;this._renderOff.y=0;}
-          else if(ack>0){
-            let rec=null;for(const p of this._predLog)if(p.seq<=ack)rec=p;
+          if(!wasAlive&&e.alive){
+            e.x=se.x;e.y=se.y;e.vx=0;e.vy=0;this._predLog=[];
+          }else if(ack>0){
+            let rec=null;
+            for(const p of this._predLog)if(p.seq<=ack)rec=p;
+            this._predLog=this._predLog.filter(p=>p.seq>ack);
             if(rec){
               const dx=se.x-rec.x,dy=se.y-rec.y,dist=Math.hypot(dx,dy);
-              if(dist>150){e.x=se.x;e.y=se.y;this._predLog=[];this._renderOff.x=0;this._renderOff.y=0;}
-              else if(dist>6){e.x+=dx;e.y+=dy;this._renderOff.x-=dx;this._renderOff.y-=dy;}
+              if(dist>160){
+                e.x=se.x;e.y=se.y;e.vx=0;e.vy=0;this._predLog=[];
+              }else if(dist>12){
+                // Плавная подтяжка + ОБЯЗАТЕЛЬНЫЙ сдвиг оставшихся предсказаний!
+                const cx=dx*.25,cy=dy*.25;
+                e.x+=cx;e.y+=cy;
+                for(const p of this._predLog){p.x+=cx;p.y+=cy;}
+              }
             }
-            this._predLog=this._predLog.filter(p=>p.seq>ack);
           }
         }
       }
     }
+
     for(const id of [...this._snapBuf.keys()])if(!seen.has(id))this._snapBuf.delete(id);
+    for(const id of [...this._entityMeta.keys()])if(!seen.has(id))this._entityMeta.delete(id);
     g.entities=g.entities.filter(e=>seen.has(e.id));
     g.bullets=(s.bs||[]).map(b=>({x:b[0],y:b[1],vx:b[2],vy:b[3],r:b[4],color:b[5],boomerang:!!b[6],returning:!!b[7]}));
     g.puddles=(s.pd||[]).map(p=>({x:p[0],y:p[1],r:p[2],life:p[3]}));
@@ -1111,9 +1168,11 @@ reqDash(){
           e.angle=s0.a+da*t;placed=true;break;
         }
       }
-      if(!placed){
+        if(!placed){
         const last=buf[buf.length-1],age=Math.min(.09,Math.max(0,(nowMs-last.t)/1000));
-        e.x=last.x+(last.vx||0)*age;e.y=last.y+(last.vy||0)*age;e.angle=last.a;
+        const tx=last.x+(last.vx||0)*age,ty=last.y+(last.vy||0)*age;
+        const k=Math.min(1,dt*18);
+        e.x+=(tx-e.x)*k;e.y+=(ty-e.y)*k;e.angle=last.a;
       }
     }
     const decay=Math.exp(-18*dt);
@@ -1135,14 +1194,18 @@ reqDash(){
     if(me){
       const mv=blocked?{x:0,y:0}:this._mv(),curW=WEAPONS[me.weapon];
       if(this._localFireCd>0)this._localFireCd-=dt;
+      if(me.dashCd>0)me.dashCd-=dt;
       if(me.dashTimer>0)me.dashTimer-=dt;
       if(me.alive&&!blocked){
+        const fr=me.onIce?Math.pow(.02,dt):Math.pow(.0005,dt);
+        me.vx=(me.vx||0)*fr;me.vy=(me.vy||0)*fr;
         if(me.dashTimer>0){me.x+=me.dashDirX*me.dashSpd*dt;me.y+=me.dashDirY*me.dashSpd*dt;}
         else{
-          let spd=250*(curW?.moveMult||1)*(me.speedBuff>0?1.38:1)*(me.killBoost>0?1.05:1)*(me.cloakTimer>0?1.05:1)*(me.slowed?.58:1)*(me.ads?.68:1);
+          let spd=250*(g.speedMult||1)*(curW?.moveMult||1)*(me.speedBuff>0?1.38:1)*(me.killBoost>0?1.05:1)*(me.cloakTimer>0?1.05:1)*(me.slowed?.58:1)*(me.ads?.68:1);
           if(curW?.spinUp&&me.spinTime>.1)spd*=.88;
           const l=Math.hypot(mv.x,mv.y),mx=l>1?mv.x/l:mv.x,my=l>1?mv.y/l:mv.y;
-          me.x+=mx*spd*dt;me.y+=my*spd*dt;
+          if(me.onIce){me.vx+=mx*spd*3.8*dt;me.vy+=my*spd*3.8*dt;me.x+=me.vx*dt;me.y+=me.vy*dt;}
+          else{me.x+=(mx*spd+me.vx)*dt;me.y+=(my*spd+me.vy)*dt;}
         }
         this.resolveEntity(me);
         if(this.touch.enabled&&(Math.abs(this.touch.aimX)>.12||Math.abs(this.touch.aimY)>.12))me.angle=Math.atan2(this.touch.aimY,this.touch.aimX);
@@ -1153,13 +1216,31 @@ reqDash(){
       if(fire&&me.alive&&me.cloakTimer<=0&&me.reloadTimer<=0&&!curW?.bowCharge&&!curW?.chargeMode&&(!curW?.spinUp||me.spinTime>=.65)&&(me.ammo[curW.id]??1)>0&&this._localFireCd<=0){
         this._localFireCd=curW.rate;this.crossSpread=Math.min(14,this.crossSpread+(curW.slot==='shotgun'?7:4));AudioFX.shoot(curW.id);
       }
-      this._seq++;this._predLog.push({seq:this._seq,x:me.x,y:me.y});if(this._predLog.length>65)this._predLog.shift();
-      const sig=`${mv.x.toFixed(1)},${mv.y.toFixed(1)},${me.angle.toFixed(2)},${fire?1:0},${me.ads?1:0},${me.weapon}`;
-      const urgent=this._pDash||this._pRel||sig!==this._lastInpSig;
-      this.inpAcc+=dt;this._idleAcc+=dt;
-      if((urgent&&this.inpAcc>=.045)||this._idleAcc>=.35||this._pDash||this._pRel){
-        this.inpAcc=0;this._idleAcc=0;this._lastInpSig=sig;
-        Net.sendClientInput({seq:this._seq,ix:mv.x,iy:mv.y,ang:+me.angle.toFixed(2),fire,ads:this.mouse.rdown||this.touch.adsToggle,dash:this._pDash,reload:this._pRel,weapon:me.weapon});
+
+      this._seq++;
+      this._predLog.push({seq:this._seq,x:me.x,y:me.y});
+      if(this._predLog.length>45)this._predLog.shift();
+
+      const mvSig=`${mv.x.toFixed(1)},${mv.y.toFixed(1)},${fire?1:0},${me.ads?1:0},${me.weapon}`;
+      const mvChanged=mvSig!==this._lastMvSig;
+      const angChanged=Math.abs(me.angle-this._lastAngSent)>.05;
+      const moving=Math.abs(mv.x)>.05||Math.abs(mv.y)>.05||fire;
+      this.inpAcc+=dt;this._angAcc+=dt;this._idleAcc+=dt;
+
+      const shouldSend=this._pDash||this._pRel
+        ||(mvChanged&&this.inpAcc>=.025)
+        ||(angChanged&&this._angAcc>=.07)
+        ||(moving&&this._idleAcc>=.16)
+        ||this._idleAcc>=.45;
+
+      if(shouldSend){
+        this.inpAcc=0;this._angAcc=0;this._idleAcc=0;
+        this._lastMvSig=mvSig;this._lastAngSent=me.angle;
+        Net.sendClientInput({
+          seq:this._seq,ix:+mv.x.toFixed(2),iy:+mv.y.toFixed(2),
+          ang:+me.angle.toFixed(2),fire,ads:this.mouse.rdown||this.touch.adsToggle,
+          dash:this._pDash,reload:this._pRel,weapon:me.weapon
+        });
         this._pDash=false;this._pRel=false;
       }
       const tz=me.ads?.78:1;g.zoom+=(tz-g.zoom)*Math.min(1,dt*8);
@@ -1311,20 +1392,66 @@ reqDash(){
     g.camX+=(g.me.x+(g.me.ads?Math.cos(g.me.angle)*140:0)-g.camX)*Math.min(1,dt*9);g.camY+=(g.me.y+(g.me.ads?Math.sin(g.me.angle)*140:0)-g.camY)*Math.min(1,dt*9);
     if(g.shake>0)g.shake=Math.max(0,g.shake-dt*36);if(this.hitMarker>0)this.hitMarker=Math.max(0,this.hitMarker-dt);if(this.crossSpread>0)this.crossSpread=Math.max(0,this.crossSpread-dt*28);
 
-    if((this.snapAcc+=dt)>=.05){
+    if((this.snapAcc+=dt)>=.066){
       this.snapAcc=0;
       if(Net.hostClients.size||Net.hostSpecs.size){
+        this._snapMetaAcc+=.066;
+        const sendMeta=this._metaDirty||this._snapMetaAcc>=1.5;
+        if(sendMeta){this._metaDirty=false;this._snapMetaAcc=0;}
+
         const ack={};for(const[k,v]of g.clientSeq)ack[k]=v;
-        Net.broadcastSnapshot({
-          sA:g.scoreA,sB:g.scoreB,tm:+g.timeLeft.toFixed(1),ch:g.cheats?1:0,ack,
-          ev:g.evQueue.length?g.evQueue.splice(0,12):undefined,
-          es:g.entities.map(e=>({id:e.id,n:e.nick,cd:e.code,ct:e.clanTag,wp:e.wp?1:0,t:e.team,sk:e.skinId,b:e.isBot?1:0,x:Math.round(e.x),y:Math.round(e.y),vx:Math.round(e._svx||0),vy:Math.round(e._svy||0),a:+e.angle.toFixed(2),hp:Math.round(e.hp),mh:e.maxHp,sh:Math.round(e.shield),al:e.alive?1:0,ws:e.weapons,w:e.weapon,ac:e.ammo[e.weapon],rl:+e.reloadTimer.toFixed(2),dc:+e.dashCd.toFixed(2),dm:e.dashCdMax,cl:+e.cloakTimer.toFixed(2),cc2:+e.cloakCd.toFixed(1),cg:e.charging?1:0,cc:e.chargeCount,bl:e.burstLeft,bc:+e.bowCharge.toFixed(2),sp:+e.spinTime.toFixed(2),ad:e.ads?1:0,sb:+e.speedBuff.toFixed(1),kb:+e.killBoost.toFixed(1),sl:e.slowed?1:0,ic:e.onIce?1:0,k:e.kills,d:e.deaths,hf:e.hitFlash>0?1:0})),
-          bs:g.bullets.map(b=>[Math.round(b.x),Math.round(b.y),Math.round(b.vx),Math.round(b.vy),b.r,b.color,b.boomerang?1:0,b.returning?1:0]),
-          pd:g.puddles.map(p=>[Math.round(p.x),Math.round(p.y),p.r,+p.life.toFixed(1)]),
-          ps:g.pickups.map(p=>[p.type,Math.round(p.x),Math.round(p.y),+p.bob.toFixed(2)]),
-          bm:g.bombs.map(m=>[Math.round(m.x),Math.round(m.y),+m.timer.toFixed(2),m.max,m.r])
+        const es=g.entities.map(e=>{
+          const o={
+            id:e.id,
+            x:Math.round(e.x),y:Math.round(e.y),
+            vx:Math.round(e._svx||0),vy:Math.round(e._svy||0),
+            a:+e.angle.toFixed(2),
+            hp:Math.round(e.hp),sh:Math.round(e.shield),
+            al:e.alive?1:0,w:e.weapon,ac:e.ammo[e.weapon],
+            k:e.kills,d:e.deaths
+          };
+          // Шлём доп. поля только если они не нулевые
+          if(e.reloadTimer>0)o.rl=+e.reloadTimer.toFixed(2);
+          if(e.dashCd>0)o.dc=+e.dashCd.toFixed(2);
+          if(e.cloakTimer>0)o.cl=+e.cloakTimer.toFixed(2);
+          if(e.cloakCd>0)o.cc2=+e.cloakCd.toFixed(1);
+          if(e.charging)o.cg=1;
+          if(e.chargeCount>0)o.cc=e.chargeCount;
+          if(e.burstLeft>0)o.bl=e.burstLeft;
+          if(e.bowCharge>0)o.bc=+e.bowCharge.toFixed(2);
+          if(e.spinTime>0)o.sp=+e.spinTime.toFixed(2);
+          if(e.ads)o.ad=1;
+          if(e.speedBuff>0)o.sb=+e.speedBuff.toFixed(1);
+          if(e.killBoost>0)o.kb=+e.killBoost.toFixed(1);
+          if(e.slowed)o.sl=1;
+          if(e.onIce)o.ic=1;
+          if(e.hitFlash>0)o.hf=1;
+          return o;
         });
-      }else{g.evQueue.length=0;}
+
+        const snap={
+          sA:g.scoreA,sB:g.scoreB,tm:+g.timeLeft.toFixed(1),
+          ack,es,
+          bs:g.bullets.map(b=>b.boomerang||b.returning
+            ?[Math.round(b.x),Math.round(b.y),Math.round(b.vx),Math.round(b.vy),b.r,b.color,1,b.returning?1:0]
+            :[Math.round(b.x),Math.round(b.y),Math.round(b.vx),Math.round(b.vy),b.r,b.color])
+        };
+        if(g.cheats)snap.ch=1;
+        if(g.evQueue.length)snap.ev=g.evQueue.splice(0,16);
+        if(g.puddles.length)snap.pd=g.puddles.map(p=>[Math.round(p.x),Math.round(p.y),p.r,+p.life.toFixed(1)]);
+        if(g.pickups.length)snap.ps=g.pickups.map(p=>[p.type,Math.round(p.x),Math.round(p.y),+p.bob.toFixed(2)]);
+        if(g.bombs.length)snap.bm=g.bombs.map(m=>[Math.round(m.x),Math.round(m.y),+m.timer.toFixed(2),m.max,m.r]);
+        if(sendMeta){
+          snap.meta=g.entities.map(e=>({
+            id:e.id,n:e.nick,cd:e.code,ct:e.clanTag,wp:e.wp?1:0,
+            t:e.team,sk:e.skinId,b:e.isBot?1:0,ws:e.weapons,
+            mh:e.maxHp,dm:e.dashCdMax
+          }));
+        }
+        Net.broadcastSnapshot(snap);
+      }else{
+        g.evQueue.length=0;
+      }
     }
     if((this.hudTimer-=dt)<=0){this.hudTimer=.05;this.updateHUD();}
   },
