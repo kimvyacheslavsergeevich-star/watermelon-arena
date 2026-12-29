@@ -1,11 +1,14 @@
-/* ==================== DB.JS (SUPABASE + REALTIME) ====================
- * Полный облачный слой: Auth, игроки, кланы, друзья, live_rooms, промокоды
- * и Realtime-каналы (Presence для «В сети» + Broadcast для матчей и WMTV).
+/* ==================== DB.JS (SUPABASE + WS RELAY) ====================
+ * Облако Supabase: Auth, игроки, кланы, друзья, live_rooms, промокоды, лобби.
+ * Матчи: быстрый WebSocket-релей (Render) с автооткатом на Supabase Broadcast.
  */
 'use strict';
 
 const SUPABASE_URL = 'https://ywmziriinujfjfxsnift.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable__VVlRZMN6HsymzOI7Frdww_I-Kol5sP';
+// Замени на свой адрес с Render (обязательно с wss:// вместо https://!)
+const WS_RELAY_URL = 'wss://СЮДА_ТВОЙ_АДРЕС.onrender.com';
+
 const DB = {
   client: null,
   enabled: false,
@@ -13,10 +16,14 @@ const DB = {
   saveTimer: null,
   lobbyCh: null,
   roomCh: null,
+  roomWs: null,
+  relayActive: false,
+  _wsCancel: null,
   roomCode: null,
   myPresence: null,
 
   init() {
+    this.warmRelay();
     const ok = SUPABASE_URL.startsWith('https://') && !SUPABASE_ANON_KEY.startsWith('PASTE_') && window.supabase?.createClient;
     if (!ok) return false;
     this.client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -24,6 +31,17 @@ const DB = {
     });
     this.enabled = true;
     return true;
+  },
+
+  hasRelay() {
+    const u = typeof WS_RELAY_URL === 'string' ? WS_RELAY_URL.trim() : '';
+    return /^wss?:\/\//.test(u) && !u.includes('СЮДА_ТВОЙ_АДРЕС');
+  },
+
+  warmRelay() {
+    if (!this.hasRelay()) return;
+    const httpUrl = WS_RELAY_URL.trim().replace(/\/+$/, '').replace(/^ws/i, 'http') + '/health';
+    fetch(httpUrl, { mode: 'cors', cache: 'no-store' }).catch(() => {});
   },
 
   nickToEmail(nick) {
@@ -259,29 +277,99 @@ const DB = {
     }
   },
 
-  /* ---- REALTIME MATCH ROOM (РАБОТАЕТ ЧЕРЕЗ 4G/5G И WI-FI!) ---- */
-  async openRoomChannel(code, onMsg, onSubscribed) {
-    if (!this.enabled) return false;
+  /* ---- MATCH ROOM: WS RELAY -> SUPABASE FALLBACK ---- */
+  async openRoomChannel(code, onMsg, onSubscribed, opts = {}) {
     await this.closeRoomChannel();
-    const ch = this.client.channel('wa_room_' + code, { config: { broadcast: { self: false, ack: false } } });
+    const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) return false;
+    this.roomCode = clean;
+
+    if (this.hasRelay()) {
+      const role = opts.role || 'client';
+      const peerId = opts.peerId || ('p_' + Math.random().toString(36).slice(2, 10));
+      const base = WS_RELAY_URL.trim().replace(/\/+$/, '');
+      const url = `${base}/?room=${encodeURIComponent(clean)}&id=${encodeURIComponent(peerId)}&role=${encodeURIComponent(role)}`;
+
+      const ok = await new Promise(resolve => {
+        let settled = false;
+        const done = v => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (this._wsCancel === cancel) this._wsCancel = null;
+          resolve(v);
+        };
+        const cancel = () => done(false);
+        this._wsCancel = cancel;
+
+        const ws = new WebSocket(url);
+        this.roomWs = ws;
+        const timer = setTimeout(() => {
+          try { ws.close(); } catch {}
+          if (this.roomWs === ws) this.roomWs = null;
+          done(false);
+        }, 4500);
+
+        ws.onopen = () => {
+          if (this.roomWs !== ws) return done(false);
+          this.relayActive = true;
+          done(true);
+          if (onSubscribed) onSubscribed();
+        };
+        ws.onmessage = e => {
+          if (this.roomWs !== ws) return;
+          try { onMsg(JSON.parse(e.data)); } catch {}
+        };
+        ws.onerror = () => { if (!settled) done(false); };
+        ws.onclose = () => {
+          if (this.roomWs === ws) { this.roomWs = null; this.relayActive = false; }
+          if (!settled) done(false);
+        };
+      });
+
+      if (this.roomCode !== clean) return false;
+      if (ok) {
+        if (typeof Net !== 'undefined') Net.updateNetBadge();
+        return true;
+      }
+      console.warn('[Relay] Недоступен, откат на Supabase Broadcast.');
+    }
+
+    if (!this.enabled || this.roomCode !== clean) return false;
+    this.relayActive = false;
+    const ch = this.client.channel('wa_room_' + clean, { config: { broadcast: { self: false, ack: false } } });
     ch.on('broadcast', { event: 'msg' }, ({ payload }) => onMsg(payload));
-    this.roomCh = ch; this.roomCode = code;
+    this.roomCh = ch;
     ch.subscribe(status => {
       if (status === 'SUBSCRIBED' && onSubscribed) onSubscribed();
     });
+    if (typeof Net !== 'undefined') Net.updateNetBadge();
     return true;
   },
 
   sendRoomMsg(payload) {
+    if (this.roomWs && this.roomWs.readyState === WebSocket.OPEN) {
+      this.roomWs.send(JSON.stringify(payload));
+      return;
+    }
     if (this.roomCh && this.roomCh.state === 'joined') {
       this.roomCh.send({ type:'broadcast', event:'msg', payload });
     }
   },
 
   async closeRoomChannel() {
+    this.relayActive = false;
+    if (this._wsCancel) { const fn = this._wsCancel; this._wsCancel = null; fn(); }
+    if (this.roomWs) {
+      const ws = this.roomWs;
+      this.roomWs = null;
+      try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } catch {}
+    }
     if (this.roomCh) {
-      const ch = this.roomCh; this.roomCh = null; this.roomCode = null;
+      const ch = this.roomCh;
+      this.roomCh = null;
       try { await this.client.removeChannel(ch); } catch {}
     }
+    this.roomCode = null;
   }
 };
