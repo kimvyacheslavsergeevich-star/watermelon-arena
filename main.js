@@ -754,10 +754,7 @@ const Engine = {
   keys:Object.create(null),mouse:{x:0,y:0,wx:1000,wy:700,down:false,rdown:false},
   touch:{enabled:false,moveX:0,moveY:0,aimActive:false,aimX:1,aimY:0,fireBtn:false,adsToggle:false},
   hudCache:Object.create(null),hudTimer:0,hitMarker:0,crossSpread:0,snapAcc:0,inpAcc:0,_idleAcc:0,
-  _pDash:false,_pRel:false,_seq:0,_predLog:[],_lastInpSig:'',_localFireCd:0,
-  _snapBuf:new Map(),_renderOff:{x:0,y:0},
-
-  _seq:0,_predLog:[],_lastInpSig:'',_lastMvSig:'',_lastAngSent:0,_angAcc:0,_idleAcc:0,_localFireCd:0,
+  _pDash:false,_pRel:false,_seq:0,_predLog:[],_lastInpSig:'',_lastMvSig:'',_lastAngSent:0,_angAcc:0,_idleAcc:0,_localFireCd:0,
   _snapBuf:new Map(),_renderOff:{x:0,y:0},_metaDirty:true,_snapMetaAcc:0,_entityMeta:new Map(),
 
   init(){
@@ -871,7 +868,7 @@ window.addEventListener('keydown', e => {
     const md=getMap(cfg.map);this.resize();this.bakeTerrain(md);this.hudCache=Object.create(null);this.hudTimer=0;this.sbPinned=false;this.keys=Object.create(null);this.mouse.down=false;this.mouse.rdown=false;this.accum=0;
     this.inpAcc=0;this._pDash=false;this._pRel=false;this._seq=0;this._predLog=[];this._lastInpSig='';this._idleAcc=0;this._localFireCd=0;
     this._snapBuf.clear();this._entityMeta.clear();this._renderOff.x=0;this._renderOff.y=0;
-    g.entities.push(ent);this._metaDirty=true;this._snapMetaAcc=0;this._lastMvSig='';this._lastAngSent=0;this._angAcc=0;
+    this._metaDirty=true;this._snapMetaAcc=0;this._lastMvSig='';this._lastAngSent=0;this._angAcc=0;
     const snow=md.theme==='freezer'?Array.from({length:48},()=>({x:rand(0,md.width),y:rand(0,md.height),s:rand(1.5,3.5),v:rand(30,75)})):[];
     this.game={cfg,mapData:md,worldW:md.width||2000,worldH:md.height||1400,mode:cfg.mode,official:!!cfg.official,isHost:!!cfg.isHost,isClient:!!cfg.isClient,isSpectator:!!cfg.isSpectator,specFollow:null,obstacles:md.obstacles||[],zones:md.zones||[],lamps:md.lamps||[],snow,entities:[],bullets:[],puddles:[],particles:[],bombs:[],pickups:[],texts:[],scoreA:0,scoreB:0,goal:cfg.goal||15,timeLeft:cfg.mode==='competitive'?120:150,ended:false,cheats:false,speedMult:1,shake:0,zoom:1,camX:(md.width||2000)/2,camY:(md.height||1400)/2,consoleOpen:false,pickupTimer:7,titleTimer:0,dropSaveAcc:0,remoteInputs:new Map(),clientSeq:new Map(),evQueue:[],snapAge:0};
     $('hudSrv').textContent=`${cfg.name} • ${md.name}`;$('hudGoalTxt').textContent=`До ${this.game.goal}`;
@@ -893,7 +890,7 @@ window.addEventListener('keydown', e => {
     const cA=g.entities.filter(e=>!e.isBot&&e.team==='A').length,cB=g.entities.filter(e=>!e.isBot&&e.team==='B').length;
     const team=g.mode==='dm'?'DM_'+pid.slice(-4):(cB<=cA?'B':'A');
     const ent=PlayerSys.createEntity({id:pid,nick:String(pl.nick||'Игрок').slice(0,18),code:pl.code||'',clanTag:pl.clanTag||'',wp:!!pl.wp,isPlayer:false,isBot:false,isRemote:true,team,skinId:pl.skin||'rind',weapons:Array.isArray(pl.weapons)&&pl.weapons.length===2?pl.weapons:['pistol','shotgun'],spawn:this.findSpawn(g.mode==='dm'?'dm':team)});
-    g.entities.push(ent);g.remoteInputs.set(pid,{ix:0,iy:0,ang:0,fire:false,ads:false,dash:false,reload:false,weapon:ent.weapon});
+    g.entities.push(ent);this._metaDirty=true;g.remoteInputs.set(pid,{ix:0,iy:0,ang:0,fire:false,ads:false,dash:false,reload:false,weapon:ent.weapon});
     sendW({type:'welcome'});AudioFX.join();toast(`${ent.nick} подключился!`,'ok');Net.broadcastEvent({kind:'join',nick:ent.nick});Net.heartbeat();
   },
   onHostClientInput(pid,inp){
@@ -1038,7 +1035,7 @@ onClientSnapshot(s){
     $('specBar').innerHTML=`<button class="btn btn-xs ${!g.specFollow?'btn-amber':'btn-slate'}" data-sf="">Свободная</button>`+g.entities.map(e=>`<button class="btn btn-xs ${g.specFollow===e.id?'btn-amber':'btn-slate'}" data-sf="${esc(e.id)}">${esc(e.nick)}</button>`).join('')+info;
     $('specBar').onclick=e=>{const b=e.target.closest('[data-sf]');if(b){g.specFollow=b.dataset.sf||null;this.renderSpecBar();}};
   },
-  applyLoadoutToMe(){const me=this.game?.me,eq=Store.getEquippedIds();if(!me)return;me.skinId=eq.skin;const s=me.weapon===me.weapons[1]?1:0;me.weapons=[eq.pistol,eq.shotgun];me.weapon=me.weapons[s];PlayerSys.syncMaxHp(me);this.renderHotbar();},
+  applyLoadoutToMe(){const me=this.game?.me,eq=Store.getEquippedIds();if(!me)return;me.skinId=eq.skin;const s=me.weapon===me.weapons[1]?1:0;me.weapons=[eq.pistol,eq.shotgun];me.weapon=me.weapons[s];PlayerSys.syncMaxHp(me);this._metaDirty=true;this.renderHotbar();},
   async exit(){if(this.raf){cancelAnimationFrame(this.raf);this.raf=null;}if(this.game?.isClient)await Net.leaveAsClient();else await Net.stopHost();Store.persist();this.game=null;this.keys=Object.create(null);this.mouse.down=false;this.mouse.rdown=false;$('resultModal').classList.add('hidden');$('devConsole').classList.add('hidden');$('scoreboard').classList.add('hidden');UI.enterLobby();},
 
   circleHitsRect(cx,cy,cr,r){const dx=cx-clamp(cx,r.x,r.x+r.w),dy=cy-clamp(cy,r.y,r.y+r.h);return dx*dx+dy*dy<cr*cr;},
@@ -1080,20 +1077,20 @@ reqDash(){
     if(victim.hp<=0){
       victim.hp=0;victim.alive=false;victim.respawnTimer=2.4;victim.deaths++;victim.cloakTimer=0;
       this.stampSplatter(victim.x,victim.y,sk.flesh,28);this.spawnParticles(victim.x,victim.y,sk.flesh,18,280);
-      Net.broadcastEvent({kind:'splat',x:victim.x,y:victim.y,col:sk.flesh});
+      if(g.evQueue.length<16)g.evQueue.push({kind:'splat',x:Math.round(victim.x),y:Math.round(victim.y),col:sk.flesh});
       if(attacker&&attacker.id!==victim.id){
         attacker.kills++;if(g.mode!=='dm')attacker.team==='A'?g.scoreA++:g.scoreB++;
         const aw=WEAPONS[attacker.weapon];if(aw?.killSpeedBoost)attacker.killBoost=3;
         const wn=wName||aw?.name||'',kc=attacker.team==='A'?'#22c55e':'#ef4444';
-        this.addKillFeed(attacker.nick,victim.nick,wn,kc);Net.broadcastEvent({kind:'kill',a:attacker.nick,v:victim.nick,w:wn,c:kc});
-      }else{this.addKillFeed(null,victim.nick,'','#f5a623');Net.broadcastEvent({kind:'kill',a:null,v:victim.nick,w:'',c:'#f5a623'});}
+        this.addKillFeed(attacker.nick,victim.nick,wn,kc);if(g.evQueue.length<16)g.evQueue.push({kind:'kill',a:attacker.nick,v:victim.nick,w:wn,c:kc});
+    }else{this.addKillFeed(null,victim.nick,'','#f5a623');if(g.evQueue.length<16)g.evQueue.push({kind:'kill',a:null,v:victim.nick,w:'',c:'#f5a623'});}
       if(victim.isPlayer||attacker?.isPlayer){AudioFX.splat();g.shake=Math.max(g.shake,7);}
       this.checkWin();
     }
   },
   explode(x,y,r,maxDmg,owner,isBomb){
     this.stampSplatter(x,y,'#ef4444',58);this.spawnParticles(x,y,'#ef4444',28,360);AudioFX.boom();this.game.shake=Math.max(this.game.shake,18);
-    Net.broadcastEvent({kind:'boom',x,y});
+    if(this.game.evQueue.length<16)this.game.evQueue.push({kind:'boom',x:Math.round(x),y:Math.round(y)});
     for(const e of this.game.entities){if(!e.alive)continue;const d=Math.hypot(e.x-x,e.y-y);if(d<=r+22)this.damage(e,maxDmg*clamp(1-d/(r+35),.25,1),owner,isBomb,'Бомба');}
   },
   fireWeapon(ent,forcedAds=null,dmgMult=1){
@@ -1151,7 +1148,7 @@ reqDash(){
       if(nx<16||nx>g.worldW-16||ny<16||ny>g.worldH-16||this.hitsAny(nx,ny,b.r)){if(!b.boomerang)swapPop(g.bullets,i);}
       else{b.x=nx;b.y=ny;}
     }
-    const nowMs=performance.now(),renderTime=nowMs-100;
+    const nowMs=performance.now(),renderTime=nowMs-120;
     for(const e of g.entities){
       if(e.hitFlash>0)e.hitFlash-=dt;
       if(e.isPlayer)continue;
