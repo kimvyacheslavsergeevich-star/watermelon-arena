@@ -9,7 +9,7 @@
 'use strict';
 
 // Доступ к секретной консоли имеют только эти аккаунты
-const CREATOR_NICKS = ['helloworld42', 'masterbuterov', 'Flex1ble'];
+const CREATOR_NICKS = ['helloworld42', 'masterbuterov', 'flex1ble'];
 const isCreator = () => Store.user && CREATOR_NICKS.includes(Store.user.nick.trim().toLowerCase());
 
 let secretBuffer = '';
@@ -1188,8 +1188,97 @@ reqDash(){
     for(let i=g.puddles.length-1;i>=0;i--)if((g.puddles[i].life-=dt)<=0)swapPop(g.puddles,i);
     const blocked=g.consoleOpen||!$('dropModal').classList.contains('hidden')||!$('settingsModal').classList.contains('hidden');
     this.canvas.classList.toggle('show-cursor',blocked||this.touch.enabled);
+
     const cb={onFire:(e,ad,dm)=>this.fireWeapon(e,ad,dm),onCloak:e=>{if(e.isPlayer)AudioFX.pop();}};
-    
+
+    for(const e of g.entities){
+      if(!e.alive){
+        e._svx=0;e._svy=0;
+        if((e.respawnTimer-=dt)<=0){
+          const sp=this.findSpawn(g.mode==='dm'?'dm':e.team);
+          e.x=sp.x;e.y=sp.y;e.vx=0;e.vy=0;
+          e.hp=e.maxHp;e.shield=0;e.alive=true;
+          e.fireCd=0;e.reloadTimer=0;e.dashCd=0;e.dashTimer=0;
+          e.cloakTimer=0;e.cloakCd=0;
+          e.charging=false;e.chargeCount=0;e.burstLeft=0;e.bowCharge=0;e.spinTime=0;
+          e.speedBuff=0;e.killBoost=0;e.slowed=false;e.onIce=false;
+          for(const wid of e.weapons)if(WEAPONS[wid])e.ammo[wid]=WEAPONS[wid].mag;
+        }
+        continue;
+      }
+
+      const px=e.x,py=e.y;
+      if(e.fireCd>0)e.fireCd-=dt;
+      if(e.dashCd>0)e.dashCd-=dt;
+      if(e.dashTimer>0)e.dashTimer-=dt;
+      if(e.cloakTimer>0)e.cloakTimer-=dt;
+      if(e.cloakCd>0)e.cloakCd-=dt;
+      if(e.speedBuff>0)e.speedBuff-=dt;
+      if(e.killBoost>0)e.killBoost-=dt;
+      if(e.hitFlash>0)e.hitFlash-=dt;
+      if(e.reloadTimer>0){
+        if((e.reloadTimer-=dt)<=0){
+          e.reloadTimer=0;
+          e.ammo[e.weapon]=WEAPONS[e.weapon].mag;
+        }
+      }
+
+      e.onIce=this.inZone(e.x,e.y,'ice');
+      e.slowed=g.puddles.some(p=>p.ownerTeam!==e.team&&Math.hypot(e.x-p.x,e.y-p.y)<p.r+e.radius*.4);
+      const fr=e.onIce?Math.pow(.02,dt):Math.pow(.0005,dt);
+      e.vx*=fr;e.vy*=fr;
+
+      const spd=250*g.speedMult*(e.speedBuff>0?1.38:1);
+
+      if(e.isPlayer){
+        const mv=blocked?{x:0,y:0}:this._mv();
+        if(!blocked){
+          if(this.touch.enabled&&(Math.abs(this.touch.aimX)>.12||Math.abs(this.touch.aimY)>.12)){
+            e.angle=Math.atan2(this.touch.aimY,this.touch.aimX);
+          }else{
+            this.mouse.wx=(this.mouse.x-this.vw/2)/g.zoom+g.camX;
+            this.mouse.wy=(this.mouse.y-this.vh/2)/g.zoom+g.camY;
+            e.angle=Math.atan2(this.mouse.wy-e.y,this.mouse.wx-e.x);
+          }
+        }
+        const holdFire=!blocked&&(this.mouse.down||this.touch.fireBtn||this.touch.aimActive);
+        const wantRmb=!blocked&&(this.mouse.rdown||this.touch.adsToggle);
+        const w=WEAPONS[e.weapon];
+        PlayerSys.stepControls(e,mv.x,mv.y,holdFire,wantRmb,dt,spd*(w?.hasAds&&wantRmb?.68:1),g.cheats,cb);
+      }else if(e.isRemote){
+        const inp=g.remoteInputs.get(e.id);
+        if(inp){
+          if(inp.weapon&&e.weapons.includes(inp.weapon)&&e.weapon!==inp.weapon){
+            e.weapon=inp.weapon;e.reloadTimer=0;e.charging=false;e.chargeCount=0;
+            e.burstLeft=0;e.bowCharge=0;e.spinTime=0;PlayerSys.syncMaxHp(e);
+          }
+          if(typeof inp.ang==='number')e.angle=inp.ang;
+          if(inp.reload){PlayerSys.startReload(e);inp.reload=false;}
+          if(inp.dash){PlayerSys.tryDash(e,inp.ix||0,inp.iy||0);inp.dash=false;}
+          const rw=WEAPONS[e.weapon];
+          PlayerSys.stepControls(e,inp.ix||0,inp.iy||0,!!inp.fire,!!inp.ads,dt,spd*(rw?.hasAds&&inp.ads?.68:1),false,cb);
+        }
+      }else if(e.isBot){
+        this.updateBot(e,dt,spd);
+      }
+
+      this.resolveEntity(e);
+
+      for(let pi=g.pickups.length-1;pi>=0;pi--){
+        const pk=g.pickups[pi];
+        if((e.x-pk.x)**2+(e.y-pk.y)**2<(e.radius+16)**2){
+          if(pk.type==='medkit'){e.hp=Math.min(e.maxHp,e.hp+45);if(e.isPlayer)this.addText(e.x,e.y-24,'+45 HP','#4ade80');}
+          else if(pk.type==='shield'){e.shield=Math.min(e.maxShield,e.shield+50);if(e.isPlayer)this.addText(e.x,e.y-24,'+50 ЩИТ','#38bdf8');}
+          else if(pk.type==='speed'){e.speedBuff=5;if(e.isPlayer)this.addText(e.x,e.y-24,'СКОРОСТЬ!','#f5a623');}
+          if(e.isPlayer)AudioFX.pickup();
+          swapPop(g.pickups,pi);
+        }
+      }
+
+      e._svx=(e.x-px)/dt;
+      e._svy=(e.y-py)/dt;
+    }
+
     const bs=g.bullets;
     for(let i=bs.length-1;i>=0;i--){
       const b=bs[i];b.age+=dt;b.life-=dt;let dead=b.life<=0;
