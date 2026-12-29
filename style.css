@@ -310,3 +310,11 @@ body.touch-on .wslot{min-width:104px}body.touch-on .wslot canvas{width:30px;heig
   .stat-grid{grid-template-columns:repeat(2,1fr)}
   .wslot{min-width:96px}
 }
+
+.wslot.mug-slot{position:relative;overflow:hidden;color:#e2e8f0}
+.wslot.mug-slot canvas{width:28px;height:28px;z-index:1}
+.wslot.mug-slot>div{position:relative;z-index:1}
+.wslot.mug-slot.on-cd{opacity:.72;filter:grayscale(.35)}
+.mug-cd-fill{position:absolute;left:0;top:0;bottom:0;width:0%;background:rgba(9,13,20,.68);pointer-events:none;z-index:0;transition:width .08s linear}
+#mugCdTxt{color:var(--green)}
+.wslot.mug-slot.on-cd #mugCdTxt{color:#fca5a5}
