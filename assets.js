@@ -3,7 +3,8 @@
  *  - ICONS: набор единых SVG-иконок интерфейса (вместо эмодзи)
  *  - drawWeaponShape: детализированные иллюстрации всех 12 видов оружия
  *  - drawMugShape: 3 кружки (Молоко, Лимонад, Карамельный Арбуз)
- *  - drawCaseShape: 4 тематических кейса с замками, бликами и эмблемами
+ *  - drawTauntShape / drawTauntOverlay: 8 насмешек и их анимации в матче
+ *  - drawCaseShape: 7 тематических кейсов с замками, бликами и эмблемами
  *  - drawMelon: проработанный арбуз (текстура кожуры, укус, семечки, глаза, блики, рука)
  *  - drawObstacle / drawZone / drawMapPreview: ассеты окружения
  */
@@ -30,6 +31,7 @@ const ICONS = {
   caseBox:   _svg('<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 11h18"/><rect x="10" y="9.5" width="4" height="4" rx="1" fill="currentColor"/>', 24),
   skin:      _svg('<circle cx="12" cy="12" r="8"/><path d="M4.5 12h15M8 5.2c1.5 4.5 1.5 9.1 0 13.6M16 5.2c-1.5 4.5-1.5 9.1 0 13.6"/>', 24),
   mug:       _svg('<path d="M5 7h11v8a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V7z"/><path d="M16 9h2a2.5 2.5 0 0 1 0 5h-2"/>', 18),
+  taunt:     _svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 2 6 2 7 0"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/>', 18),
   slice:     `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 0 18 0H3z" fill="#ef4444" stroke="#090d14" stroke-width="2"/><path d="M2.2 10a9.8 9.8 0 0 0 19.6 0" fill="none" stroke="#22c55e" stroke-width="3.2" stroke-linecap="round"/><circle cx="9.5" cy="13.5" r="1" fill="#090d14"/><circle cx="14.5" cy="13.5" r="1" fill="#090d14"/><circle cx="12" cy="15.5" r="1" fill="#090d14"/></svg>`,
   gift:      _svg('<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M12 8v13"/>', 18),
   tv:        _svg('<rect x="3" y="6" width="18" height="13" rx="2"/><polyline points="8 3 12 6 16 3"/>', 16),
@@ -45,7 +47,7 @@ const ICONS = {
   search:    _svg('<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.5" y2="16.5"/>', 15)
 };
 
-/* ==================== КЕЙСЫ (4) ==================== */
+/* ==================== КЕЙСЫ ==================== */
 function drawCaseShape(c, id, s = 1, t = 0) {
   const cs = CASES[id] || CASES.case_tasty;
   c.save();
@@ -285,10 +287,184 @@ function drawMugShape(c, id, s = 1) {
   c.restore();
 }
 
+/* ==================== НАСМЕШКИ (8) ==================== */
+function drawTauntShape(c, id, s = 1, t = 0) {
+  const tm = getTaunt(id) || { color:'#facc15' };
+  c.save();
+  c.scale(s, s);
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+
+  const gl = c.createRadialGradient(0, 0, 3, 0, 0, 26);
+  gl.addColorStop(0, tm.color + '55');
+  gl.addColorStop(1, tm.color + '00');
+  c.fillStyle = gl;
+  c.beginPath(); c.arc(0, 0, 26, 0, Math.PI * 2); c.fill();
+
+  c.fillStyle = '#1e293b';
+  c.strokeStyle = '#090d14';
+  c.lineWidth = 2.6;
+  c.beginPath(); c.arc(0, 0, 19, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.strokeStyle = tm.color;
+  c.lineWidth = 2;
+  c.beginPath(); c.arc(0, 0, 15.5, 0, Math.PI * 2); c.stroke();
+
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = tm.color;
+  c.strokeStyle = '#090d14';
+  c.lineWidth = 3;
+
+  if (id === 'evil_laugh') {
+    c.font = 'italic 900 11px Rubik,sans-serif';
+    c.strokeText('ХА!', 0, -4); c.fillText('ХА!', 0, -4);
+    c.fillStyle = '#fecaca';
+    c.beginPath(); c.arc(0, 7, 6, 0, Math.PI, false); c.fill(); c.stroke();
+  } else if (id === 'l_loser') {
+    c.font = '900 22px Rubik,sans-serif';
+    c.strokeText('L', 0, 1); c.fillText('L', 0, 1);
+  } else if (id === 'sane_refusal') {
+    c.strokeStyle = '#f87171'; c.lineWidth = 4.2;
+    c.beginPath(); c.moveTo(-8, -8); c.lineTo(8, 8); c.moveTo(8, -8); c.lineTo(-8, 8); c.stroke();
+  } else if (id === 'sad_melon') {
+    c.strokeStyle = '#93c5fd'; c.lineWidth = 2.6;
+    c.beginPath(); c.arc(0, 9, 7, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+    c.fillStyle = '#38bdf8';
+    c.beginPath(); c.ellipse(-6, 1, 2.5, 4, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(6, 1, 2.5, 4, 0, 0, Math.PI * 2); c.fill();
+  } else if (id === 'crit_cringe') {
+    c.font = '900 18px Rubik,sans-serif';
+    c.strokeText('!', -5, 1); c.fillText('!', -5, 1);
+    c.strokeText('?', 5, 1); c.fillText('?', 5, 1);
+  } else if (id === 'aerobics') {
+    const b = Math.sin(t * 7) * 2;
+    c.strokeStyle = tm.color; c.lineWidth = 2.8;
+    c.beginPath(); c.arc(0, -8 + b, 3.5, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(0, -4 + b); c.lineTo(0, 5 + b);
+    c.moveTo(-10, -7 - b); c.lineTo(0, -1 + b); c.lineTo(10, -7 - b);
+    c.moveTo(-6, 12); c.lineTo(0, 5 + b); c.lineTo(6, 12); c.stroke();
+  } else if (id === 'squat_dance') {
+    const sq = Math.sin(t * 8) * 2;
+    c.strokeStyle = tm.color; c.lineWidth = 2.8;
+    c.beginPath(); c.arc(0, -7 + sq, 3.5, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(0, -3 + sq); c.lineTo(0, 5 + sq);
+    c.moveTo(-8, 1 + sq); c.lineTo(8, 1 + sq);
+    c.moveTo(0, 5 + sq); c.lineTo(-9, 9); c.lineTo(-4, 13);
+    c.moveTo(0, 5 + sq); c.lineTo(9, 9); c.lineTo(4, 13); c.stroke();
+  } else if (id === 'conga') {
+    c.font = '900 20px Rubik,sans-serif';
+    c.strokeText('♪', -3, 1); c.fillText('♪', -3, 1);
+    c.font = '900 13px Rubik,sans-serif';
+    c.strokeText('♫', 8, -7); c.fillText('♫', 8, -7);
+  }
+  c.restore();
+}
+
+function drawTauntOverlay(c, ent, r, t) {
+  const id = ent.tauntActive;
+  if (!id) return;
+  c.save();
+  c.translate(ent.x, ent.y - r - 30);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.strokeStyle = '#090d14';
+
+  if (id === 'evil_laugh') {
+    for (let i = 0; i < 3; i++) {
+      const p = (t * 1.9 + i * 0.33) % 1;
+      c.save();
+      c.globalAlpha = 1 - p;
+      c.translate((i - 1) * 19 + Math.sin(t * 14 + i) * 4, -p * 34);
+      c.rotate(Math.sin(t * 10 + i) * 0.25);
+      c.font = 'italic 900 14px Rubik,sans-serif';
+      c.lineWidth = 4;
+      c.strokeText('ХА!', 0, 0);
+      c.fillStyle = i === 1 ? '#facc15' : '#f87171';
+      c.fillText('ХА!', 0, 0);
+      c.restore();
+    }
+  } else if (id === 'l_loser') {
+    const bob = Math.sin(t * 9) * 5;
+    c.translate(Math.sin(t * 6) * 8, bob - 8);
+    c.rotate(Math.sin(t * 8) * 0.22);
+    c.font = '900 30px Rubik,sans-serif';
+    c.lineWidth = 6;
+    c.strokeText('L', 0, 0);
+    c.fillStyle = '#c084fc';
+    c.fillText('L', 0, 0);
+  } else if (id === 'sane_refusal') {
+    const s = 1 + Math.sin(t * 14) * 0.12;
+    c.translate(Math.sin(t * 18) * 5, -6);
+    c.scale(s, s);
+    c.font = '900 26px Rubik,sans-serif';
+    c.lineWidth = 5;
+    c.strokeText('✖', 0, 0);
+    c.fillStyle = '#ef4444';
+    c.fillText('✖', 0, 0);
+  } else if (id === 'sad_melon') {
+    c.fillStyle = '#475569';
+    c.strokeStyle = '#090d14';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(-12, -16, 9, 0, Math.PI * 2);
+    c.arc(0, -21, 11, 0, Math.PI * 2);
+    c.arc(12, -16, 9, 0, Math.PI * 2);
+    c.fill(); c.stroke();
+    c.fillStyle = '#38bdf8';
+    for (let i = 0; i < 4; i++) {
+      const p = (t * 2.2 + i * 0.25) % 1;
+      c.beginPath();
+      c.ellipse(-12 + i * 8, -8 + p * 34, 2.2, 4.5, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+  } else if (id === 'crit_cringe') {
+    c.translate(Math.sin(t * 28) * 3, -8 + Math.sin(t * 12) * 3);
+    c.font = 'italic 900 15px Rubik,sans-serif';
+    c.lineWidth = 4.5;
+    c.strokeText('КРИНЖ!', 0, 0);
+    c.fillStyle = '#facc15';
+    c.fillText('КРИНЖ!', 0, 0);
+  } else if (id === 'aerobics') {
+    c.strokeStyle = '#4ade80';
+    c.lineWidth = 3;
+    const rr = 14 + ((t * 28) % 18);
+    c.globalAlpha = 1 - ((rr - 14) / 18);
+    c.beginPath(); c.arc(0, r + 30, r + rr, 0, Math.PI * 2); c.stroke();
+    c.globalAlpha = 1;
+    c.font = '900 16px Rubik,sans-serif';
+    c.strokeStyle = '#090d14'; c.lineWidth = 4;
+    c.strokeText('⚡', Math.sin(t * 8) * 18, -6);
+    c.fillStyle = '#4ade80';
+    c.fillText('⚡', Math.sin(t * 8) * 18, -6);
+  } else if (id === 'squat_dance') {
+    c.fillStyle = '#fb923c';
+    c.font = 'italic 900 13px Rubik,sans-serif';
+    c.lineWidth = 4;
+    const y = Math.abs(Math.sin(t * 9)) * -7;
+    c.strokeText('ОП! ОП!', 0, y - 4);
+    c.fillText('ОП! ОП!', 0, y - 4);
+  } else if (id === 'conga') {
+    const notes = ['♪', '♫', '♪'];
+    for (let i = 0; i < 3; i++) {
+      const p = (t * 1.4 + i * 0.33) % 1;
+      c.globalAlpha = 1 - p;
+      c.fillStyle = ['#22d3ee', '#facc15', '#f472b6'][i];
+      c.font = '900 17px Rubik,sans-serif';
+      c.lineWidth = 4;
+      const nx = (i - 1) * 18 + Math.sin(t * 7 + i * 2) * 8;
+      const ny = -p * 32;
+      c.strokeText(notes[i], nx, ny);
+      c.fillText(notes[i], nx, ny);
+    }
+  }
+  c.restore();
+}
+
 function drawItemThumb(c, it, cx, cy, wScale = 1.2, mScale = 26, cScale = 1.1) {
   c.save(); c.translate(cx, cy);
   if (it.kind === 'weapon') drawWeaponShape(c, it.id, wScale);
   else if (it.kind === 'mug') drawMugShape(c, it.id, wScale * 0.92);
+  else if (it.kind === 'taunt') drawTauntShape(c, it.id, wScale * 0.92, performance.now() * 0.001);
   else if (it.kind === 'case') drawCaseShape(c, it.id, cScale);
   else drawMelon(c, it.id, 'pistol', -0.15, mScale, false);
   c.restore();
