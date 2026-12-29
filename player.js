@@ -1,10 +1,10 @@
 /* ==================== PLAYER.JS ====================
  * Хранит:
- *  - общие утилиты, константы редкости/рангов/оружия/скинов/кейсов
+ *  - общие утилиты, константы редкости/рангов/оружия/кружек/скинов/кейсов
  *  - MODE_META для новых режимов (koth, royale, juggernaut, ctf)
  *  - Settings (громкость, цвет/размер прицела, FPS, миникарта)
  *  - Store (аккаунты, 50-слотовый рюкзак TF2, WP, еженедельный дроп, кланы)
- *  - PlayerSys (создание сущностей, HP, Джаггернаут, рывок, перезарядка, управление и расчёт урона)
+ *  - PlayerSys (создание сущностей, HP, Джаггернаут, кружки, рывок, перезарядка, управление и расчёт урона)
  */
 'use strict';
 
@@ -70,7 +70,28 @@ const CASES = {
   case_tasty:     { id:'case_tasty',     name:'Кейс «Вкусный Арбуз»', short:'К', rarity:'milspec',    color:'#4ade80', pool:[['weapon','melon_spit'],['skin','orange'],['weapon','panic_attack'],['weapon','rapid_shotgun'],['skin','blood_red']] },
   case_waterpark: { id:'case_waterpark', name:'Кейс «Аквапарк»',      short:'К', rarity:'restricted', color:'#22d3ee', pool:[['skin','aqua_splash'],['weapon','quick_pistol'],['weapon','sniper_pistol'],['skin','bluish_blue'],['skin','dark_black']] }
 };
+
+const MUGS = {
+  milk: {
+    id:'milk', name:'Молоко', short:'К', rarity:'milspec', starter:true, color:'#f8fafc', cd:20,
+    desc:'Даёт +100 врем. HP (убывают по -5 каждые 0.3с), но ваш урон -10% на время действия. КД 20с.',
+    specs:[['Бонус HP','+100 (по -5 / 0.3с)','pos'],['Урон во время баффа','-10%','neg'],['Перезарядка','20с','neu']]
+  },
+  lemonade: {
+    id:'lemonade', name:'Лимонад', short:'К', rarity:'restricted', color:'#fde047', cd:15,
+    desc:'Ускоряет на +15% на 6с, затем замедляет на -10% на 5с. КД 15с.',
+    specs:[['Скорость (6с)','+15%','pos'],['Откат после (5с)','-10% скор.','neg'],['Перезарядка','15с','neu']]
+  },
+  caramel_melon: {
+    id:'caramel_melon', name:'Карамельный Арбуз', short:'К', rarity:'classified', color:'#fb923c', cdMin:10, cdMax:20,
+    desc:'Даёт случайный бафф на 5с, а после него — случайный дебафф на 4с. КД 10–20с.',
+    specs:[['Эффект (5с)','Случ. бафф','pos'],['Откат (4с)','Случ. дебафф','neg'],['Перезарядка','10–20с','neu']]
+  }
+};
+
 const CASE_IDS = Object.keys(CASES);
+const MUG_IDS = Object.keys(MUGS);
+const DROP_MUGS = MUG_IDS.filter(id => !MUGS[id].starter);
 const DROP_WEAPONS = Object.keys(WEAPONS).filter(id => !WEAPONS[id].starter);
 const DROP_SKINS = SKINS.filter(s => !s.starter && !s.wpExclusive).map(s => s.id);
 const SALVAGE_VAL = { common:0, milspec:80, restricted:150, classified:320, covert:600 };
@@ -91,7 +112,8 @@ const MODE_META = {
 };
 
 const getSkin = id => SKINS.find(s => s.id === id) || SKINS[0];
-const getItemMeta = it => !it ? null : it.kind === 'weapon' ? WEAPONS[it.id] : it.kind === 'case' ? CASES[it.id] : getSkin(it.id);
+const getMug = id => MUGS[id] || MUGS.milk;
+const getItemMeta = it => !it ? null : it.kind === 'weapon' ? WEAPONS[it.id] : it.kind === 'mug' ? MUGS[it.id] : it.kind === 'case' ? CASES[it.id] : getSkin(it.id);
 const getRank = elo => { let r = RANKS[0]; for (const k of RANKS) if (elo >= k.min) r = k; return r; };
 const getNextRank = elo => { for (const k of RANKS) if (elo < k.min) return k; return null; };
 const isWpActive = u => !!(u && u.wpUntil > Date.now());
@@ -129,11 +151,12 @@ const Store = {
   emptyBP() { return Array(BACKPACK_SLOTS).fill(null); },
   makeWeekly() { return { week:weekKey(), goal:Math.floor(rand(3, 7)), progress:0, claimed:false }; },
   make(nick, pass) {
-    const bp = this.emptyBP(), pU = uid(), sU = uid(), skU = uid();
+    const bp = this.emptyBP(), pU = uid(), sU = uid(), skU = uid(), mU = uid();
     bp[0] = { uid:pU, kind:'weapon', id:'pistol' };
     bp[1] = { uid:sU, kind:'weapon', id:'shotgun' };
     bp[2] = { uid:skU, kind:'skin', id:'rind' };
-    return { nick, passHash:this.hash(pass), code:'#'+Math.floor(1000+Math.random()*9000), bio:'', clanId:null, elo:1000, slices:0, wpUntil:0, usedCodes:[], creatorCode:'', backpackMax:BACKPACK_SLOTS, backpack:bp, equipped:{pistol:pU,shotgun:sU,skin:skU}, friends:[], pendingIn:[], pendingOut:[], weekly:this.makeWeekly(), dropSecLeft:1200, unseenDrops:0, stats:{kills:0,deaths:0,wins:0,losses:0,matches:0}, history:[] };
+    bp[3] = { uid:mU, kind:'mug', id:'milk' };
+    return { nick, passHash:this.hash(pass), code:'#'+Math.floor(1000+Math.random()*9000), bio:'', clanId:null, elo:1000, slices:0, wpUntil:0, usedCodes:[], creatorCode:'', backpackMax:BACKPACK_SLOTS, backpack:bp, equipped:{pistol:pU,shotgun:sU,skin:skU,mug:mU}, friends:[], pendingIn:[], pendingOut:[], weekly:this.makeWeekly(), dropSecLeft:1200, unseenDrops:0, stats:{kills:0,deaths:0,wins:0,losses:0,matches:0}, history:[] };
   },
   ensureShape(u) {
     u.code ||= '#' + Math.floor(1000 + Math.random() * 9000);
@@ -146,7 +169,7 @@ const Store = {
     if (typeof u.dropSecLeft !== 'number' || isNaN(u.dropSecLeft)) u.dropSecLeft = rollDropSec(u);
     if (!Array.isArray(u.backpack)) {
       const bp = this.emptyBP(); let idx = 0;
-      const eq = { pistol:null, shotgun:null, skin:null };
+      const eq = { pistol:null, shotgun:null, skin:null, mug:null };
       for (const [wid, qty] of Object.entries(u.inv?.weapons || { pistol:1, shotgun:1 })) {
         if (!WEAPONS[wid]) continue;
         for (let i = 0; i < qty && idx < BACKPACK_SLOTS; i++) { const id = uid(); bp[idx++] = { uid:id, kind:'weapon', id:wid }; if ((u.loadout||{})[WEAPONS[wid].slot] === wid && !eq[WEAPONS[wid].slot]) eq[WEAPONS[wid].slot] = id; }
@@ -158,27 +181,29 @@ const Store = {
       u.backpack = bp; u.equipped = eq;
     }
     while (u.backpack.length < BACKPACK_SLOTS) u.backpack.push(null);
-    u.backpack = u.backpack.slice(0, BACKPACK_SLOTS); u.equipped ||= { pistol:null, shotgun:null, skin:null };
+    u.backpack = u.backpack.slice(0, BACKPACK_SLOTS); u.equipped ||= { pistol:null, shotgun:null, skin:null, mug:null };
     const ens = (kind, fb, k) => {
       if (u.equipped[k] && u.backpack.some(it => it && it.uid === u.equipped[k])) return;
-      const ex = u.backpack.find(it => it && it.kind === kind && (kind === 'skin' || WEAPONS[it.id]?.slot === k));
+      const ex = u.backpack.find(it => it && it.kind === kind && (kind === 'skin' || kind === 'mug' || WEAPONS[it.id]?.slot === k));
       if (ex) { u.equipped[k] = ex.uid; return; }
       const emp = u.backpack.indexOf(null); if (emp >= 0) { const id = uid(); u.backpack[emp] = { uid:id, kind, id:fb }; u.equipped[k] = id; }
     };
-    ens('weapon', 'pistol', 'pistol'); ens('weapon', 'shotgun', 'shotgun'); ens('skin', 'rind', 'skin');
+    ens('weapon', 'pistol', 'pistol'); ens('weapon', 'shotgun', 'shotgun'); ens('skin', 'rind', 'skin'); ens('mug', 'milk', 'mug');
     return u;
   },
   getClanTag(u = this.user) { return u?.clanId ? (this.clans()[u.clanId]?.tag || '') : ''; },
   getEquippedIds(u = this.user) {
-    if (!u) return { pistol:'pistol', shotgun:'shotgun', skin:'rind' };
+    if (!u) return { pistol:'pistol', shotgun:'shotgun', skin:'rind', mug:'milk' };
     const f = k => u.backpack.find(it => it && it.uid === u.equipped[k]);
-    return { pistol:f('pistol')?.id||'pistol', shotgun:f('shotgun')?.id||'shotgun', skin:f('skin')?.id||'rind' };
+    return { pistol:f('pistol')?.id||'pistol', shotgun:f('shotgun')?.id||'shotgun', skin:f('skin')?.id||'rind', mug:f('mug')?.id||'milk' };
   },
-  isEquippedUid(id, u = this.user) { return !!(u && (u.equipped.pistol===id || u.equipped.shotgun===id || u.equipped.skin===id)); },
+  isEquippedUid(id, u = this.user) { return !!(u && (u.equipped.pistol===id || u.equipped.shotgun===id || u.equipped.skin===id || u.equipped.mug===id)); },
   equipByUid(id) {
     const u = this.user, it = u.backpack.find(x => x && x.uid === id);
     if (!it || it.kind === 'case') return false;
-    if (it.kind === 'weapon') u.equipped[WEAPONS[it.id].slot] = it.uid; else u.equipped.skin = it.uid;
+    if (it.kind === 'weapon') u.equipped[WEAPONS[it.id].slot] = it.uid;
+    else if (it.kind === 'mug') u.equipped.mug = it.uid;
+    else u.equipped.skin = it.uid;
     this.persist(); return true;
   },
   bpCount(u = this.user) { return u ? u.backpack.reduce((n, x) => n + (x ? 1 : 0), 0) : 0; },
@@ -201,10 +226,16 @@ const Store = {
     let pick;
     if (forcedId) {
       if (WEAPONS[forcedId]) pick = { kind:'weapon', id:forcedId };
+      else if (MUGS[forcedId]) pick = { kind:'mug', id:forcedId };
       else if (CASES[forcedId]) pick = { kind:'case', id:forcedId };
       else if (SKINS.some(s => s.id === forcedId)) pick = { kind:'skin', id:forcedId };
     }
-    if (!pick) pick = Math.random() < 0.62 ? { kind:'weapon', id:DROP_WEAPONS[(Math.random()*DROP_WEAPONS.length)|0] } : { kind:'skin', id:DROP_SKINS[(Math.random()*DROP_SKINS.length)|0] };
+    if (!pick) {
+      const r = Math.random();
+      if (r < 0.52) pick = { kind:'weapon', id:DROP_WEAPONS[(Math.random()*DROP_WEAPONS.length)|0] };
+      else if (r < 0.67 && DROP_MUGS.length) pick = { kind:'mug', id:DROP_MUGS[(Math.random()*DROP_MUGS.length)|0] };
+      else pick = { kind:'skin', id:DROP_SKINS[(Math.random()*DROP_SKINS.length)|0] };
+    }
     this.user.dropSecLeft = rollDropSec(this.user);
     const res = this.addItem(pick.kind, pick.id);
     return res.full ? { ...pick, full:true } : { ...pick, uid:res.item.uid, slot:res.slot };
@@ -227,9 +258,9 @@ const PlayerSys = {
     ent.maxHp = Math.round(100 * (w?.maxHpMult || 1));
     if (ent.hp > ent.maxHp) ent.hp = ent.maxHp;
   },
-  createEntity({ id, nick, code='', clanTag='', wp=false, isPlayer=false, isBot=true, isRemote=false, team='A', skinId, weapons=['pistol','shotgun'], spawn={x:400,y:400} }) {
+  createEntity({ id, nick, code='', clanTag='', wp=false, isPlayer=false, isBot=true, isRemote=false, team='A', skinId, mugId='milk', weapons=['pistol','shotgun'], spawn={x:400,y:400} }) {
     const ammo = {}; for (const w of Object.values(WEAPONS)) ammo[w.id] = w.mag;
-    const e = { id:id||'e_'+Math.random().toString(36).slice(2,9), nick, code, clanTag, wp, isPlayer, isBot, isRemote, isJugg:false, juggMaxHp:0, team, skinId:skinId||SKINS[(Math.random()*SKINS.length)|0].id, x:spawn.x, y:spawn.y, vx:0, vy:0, angle:team==='B'?Math.PI:0, radius:22, hp:100, maxHp:100, shield:0, maxShield:100, alive:true, respawnTimer:0, weapons:[...weapons], weapon:weapons[0], ammo, fireCd:0, reloadTimer:0, dashCd:0, dashCdMax:2.2, dashTimer:0, dashDirX:0, dashDirY:0, dashSpd:700, charging:false, chargeCount:0, chargeTimer:0, burstLeft:0, bowCharge:0, spinTime:0, cloakTimer:0, cloakCd:0, _prevRmb:false, ads:false, speedBuff:0, killBoost:0, slowed:false, onIce:false, kills:0, deaths:0, hitFlash:0, aiTimer:rand(.1,.6), aiAngle:0, aiStrafe:Math.random()>.5?1:-1 };
+    const e = { id:id||'e_'+Math.random().toString(36).slice(2,9), nick, code, clanTag, wp, isPlayer, isBot, isRemote, isJugg:false, juggMaxHp:0, team, skinId:skinId||SKINS[(Math.random()*SKINS.length)|0].id, mugId:mugId||'milk', mugCd:0, mugCdMax:20, milkHp:0, milkTick:0, lemBuff:0, lemDebuff:0, carBuff:null, carBuffT:0, carDebuff:null, carDebuffT:0, carPendingDeb:false, x:spawn.x, y:spawn.y, vx:0, vy:0, angle:team==='B'?Math.PI:0, radius:22, hp:100, maxHp:100, shield:0, maxShield:100, alive:true, respawnTimer:0, weapons:[...weapons], weapon:weapons[0], ammo, fireCd:0, reloadTimer:0, dashCd:0, dashCdMax:2.2, dashTimer:0, dashDirX:0, dashDirY:0, dashSpd:700, charging:false, chargeCount:0, chargeTimer:0, burstLeft:0, bowCharge:0, spinTime:0, cloakTimer:0, cloakCd:0, _prevRmb:false, ads:false, speedBuff:0, killBoost:0, slowed:false, onIce:false, kills:0, deaths:0, hitFlash:0, aiTimer:rand(.1,.6), aiAngle:0, aiStrafe:Math.random()>.5?1:-1 };
     this.syncMaxHp(e); e.hp = e.maxHp; return e;
   },
   startReload(e) {
@@ -247,13 +278,17 @@ const PlayerSys = {
     let dmg = baseDmg, tag = '', color = '';
     if (vw?.vulnMult) dmg *= vw.vulnMult;
     if (attacker?.isJugg) dmg *= 1.25;
+    if (attacker?.milkHp > 0) dmg *= 0.90;
+    if (attacker?.carBuff === 'dmg' && attacker.carBuffT > 0) dmg *= 1.20;
+    if (attacker?.carDebuff === 'weak' && attacker.carDebuffT > 0) dmg *= 0.85;
+    if (victim.carDebuff === 'vuln' && victim.carDebuffT > 0) dmg *= 1.15;
     if (victim.slowed) dmg *= 0.95; // +5% сопротивления урону в луже жвачки
     if (aw?.cloak && shotAngle !== null) {
       const fromAng = shotAngle + Math.PI, diff = angleDiff(fromAng, victim.angle);
       if (diff < Math.PI * 0.45) { dmg *= aw.frontMult; tag = 'В ЛИЦО -25%'; color = '#94a3b8'; }
       else if (diff > Math.PI * 0.55) {
         if (victim.isJugg) { dmg = Math.max(dmg, 200); tag = 'В СПИНУ! 200'; }
-        else { dmg = Math.max(dmg, victim.hp + victim.shield); tag = 'В СПИНУ!'; }
+        else { dmg = Math.max(dmg, victim.hp + victim.shield + (victim.milkHp || 0)); tag = 'В СПИНУ!'; }
         color = '#facc15';
       }
     }
@@ -266,6 +301,10 @@ const PlayerSys = {
     if (e.killBoost > 0) baseSpd *= 1.10;
     if (e.cloakTimer > 0) baseSpd *= 1.05;
     if (e.slowed) baseSpd *= 0.58;
+    if (e.lemBuff > 0) baseSpd *= 1.15;
+    if (e.lemDebuff > 0) baseSpd *= 0.90;
+    if (e.carBuff === 'spd' && e.carBuffT > 0) baseSpd *= 1.22;
+    if (e.carDebuff === 'slow' && e.carDebuffT > 0) baseSpd *= 0.80;
     if (w.spinUp && e.spinTime > 0.1) baseSpd *= 0.88;
     if (e.dashTimer > 0) { e.x += e.dashDirX * e.dashSpd * dt; e.y += e.dashDirY * e.dashSpd * dt; }
     else if (e.onIce) { e.vx += ix * baseSpd * 3.8 * dt; e.vy += iy * baseSpd * 3.8 * dt; e.x += e.vx * dt; e.y += e.vy * dt; }
