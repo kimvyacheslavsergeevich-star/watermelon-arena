@@ -285,6 +285,7 @@ table.ctable tr.me td{background:#152c24;border-color:var(--green)}
 #tbDash{right:max(150px,calc(env(safe-area-inset-right) + 140px));bottom:max(148px,env(safe-area-inset-bottom));width:50px;height:50px;background:rgba(34,197,94,.85);color:#052e16}
 #tbAds{right:max(20px,env(safe-area-inset-right));bottom:max(210px,env(safe-area-inset-bottom));width:52px;height:52px;background:rgba(56,189,248,.85);color:var(--ink)}
 #tbReload{right:max(84px,env(safe-area-inset-right));bottom:max(210px,env(safe-area-inset-bottom));width:46px;height:46px;background:rgba(39,53,73,.9)}
+#tbTaunt{right:max(20px,env(safe-area-inset-right));bottom:max(268px,env(safe-area-inset-bottom));width:48px;height:48px;background:rgba(168,85,247,.9);color:#fff}
 body.touch-on .hud-bl{bottom:auto;top:max(108px,calc(env(safe-area-inset-top) + 102px));left:max(10px,env(safe-area-inset-left))}
 body.touch-on .vitals{min-width:152px;padding:6px 9px}body.touch-on .v-big{font-size:15.5px}
 body.touch-on .wslot{min-width:104px}body.touch-on .wslot canvas{width:30px;height:20px}
@@ -318,3 +319,7 @@ body.touch-on .wslot{min-width:104px}body.touch-on .wslot canvas{width:30px;heig
 .mug-cd-fill{position:absolute;left:0;top:0;bottom:0;width:0%;background:rgba(9,13,20,.68);pointer-events:none;z-index:0;transition:width .08s linear}
 #mugCdTxt{color:var(--green)}
 .wslot.mug-slot.on-cd #mugCdTxt{color:#fca5a5}
+
+.wslot.taunt-slot{position:relative;overflow:hidden;color:#e2e8f0;min-width:110px}
+.wslot.taunt-slot canvas{width:28px;height:28px;flex-shrink:0}
+.wslot.taunt-slot.active-taunt{background:#302344;border-color:#c084fc;box-shadow:0 0 12px rgba(192,132,252,.45)}
